@@ -150,4 +150,4 @@ outputs:
 
 runs:
   using: docker
-  image: Dockerfile
+  image: docker://ghcr.io/aliasunder/umm-actually@sha256:76ea790f8388048963835ffcb08a87e03355c8b0883cd3ed15ff103c20fc27bd
