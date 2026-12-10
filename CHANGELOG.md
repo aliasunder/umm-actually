@@ -14,6 +14,20 @@
 
 
 
+
+## [0.5.1] — 2026-12-10
+
+### Documentation
+
+- Update CHANGELOG.md for v0.5.0
+
+### Maintenance
+
+- **deps:** Bump the production group with 2 updates (#160)
+- **deps-dev:** Bump the development group with 3 updates (#161)
+- **deps:** Bump actions/setup-node from 7.1.0 to 7.2.0 (#159)
+- **deps-dev:** Bump the development group with 6 updates (#158)
+
 ## [0.5.0] — 2026-11-27
 
 ### Features
