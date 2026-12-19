@@ -15,6 +15,19 @@
 
 
 
+
+## [0.5.2] — 2026-12-19
+
+### Documentation
+
+- Update CHANGELOG.md for v0.5.1
+
+### Maintenance
+
+- **deps-dev:** Bump the development group with 5 updates (#164)
+- **deps:** Bump @openrouter/agent (#163)
+- **deps:** Bump node from `dc26ae9` to `115c028` (#162)
+
 ## [0.5.1] — 2026-12-10
 
 ### Documentation
