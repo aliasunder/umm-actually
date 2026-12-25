@@ -64,7 +64,7 @@ import {
   type UnknownFileFilterResult,
 } from "./review/filter-unknown-file-findings.js"
 import { mergePhaseFindings } from "./review/merge-phase-findings.js"
-import { renderReviewSummary, type ReviewSummaryStats } from "./review/review-summary.js"
+import { renderReviewSummary } from "./review/review-summary.js"
 import {
   AllPhasesFailedError,
   runStages,
@@ -764,43 +764,6 @@ const readContextFiles = async ({
   }
 }
 
-type AssembledContext = {
-  /** The prompt input that is the same for every review phase. */
-  promptContext: Pick<
-    ReviewContext,
-    | "conventions"
-    | "conventionsFile"
-    | "conventionsBudgetTokens"
-    | "changedFiles"
-    | "relatedFiles"
-    | "relatedDocs"
-  >
-  /** Every path the model can see. A finding on any other path is dropped. */
-  promptFilePaths: string[]
-  /** Lines for the status comment on what the context did and did not carry. */
-  contextNotes: string[]
-  /** PR-facing line when the conventions file was truncated; null otherwise. */
-  conventionsNote: string | null
-  /** The job summary's account of the context. */
-  summaryContext: Pick<
-    ReviewSummaryStats,
-    | "conventionsFile"
-    | "conventionsCoverage"
-    | "changedFilePaths"
-    | "relatedFilePaths"
-    | "relatedFilesExcludedPaths"
-    | "priorityDocPaths"
-    | "priorityDocsInContextPaths"
-    | "priorityDocsAbsentPaths"
-    | "mentionMatchedDocPaths"
-    | "docsExcludedPaths"
-    | "tokenBudgetTotal"
-    | "tokenBudgetUsedByDiff"
-    | "tokenBudgetPriorityDocFloor"
-    | "tokenBudgetRemainingForDocs"
-  >
-}
-
 /** Gathers what the prompt carries besides the diff, and describes it for the
  *  finding filter, the status comment and the job summary. */
 const assembleReviewContext = async (
@@ -818,7 +781,7 @@ const assembleReviewContext = async (
     diffTokens: number
   },
   logger: Logger,
-): Promise<AssembledContext> => {
+) => {
   // The excluded-files note tells the model these files' content is not shown,
   // so no read below may bring that content back in. Excluded paths arrive
   // normalized, so only the configured doc paths are normalized here.
@@ -979,7 +942,8 @@ const assembleReviewContext = async (
     ...(acceptsConventionsFindings ? [config.conventionsFile] : []),
   ]
 
-  const summaryContext: AssembledContext["summaryContext"] = {
+  // The job summary's account of the context
+  const summaryContext = {
     conventionsFile: config.conventionsFile,
     conventionsCoverage,
     changedFilePaths: changedFiles.map((file) => file.path),
@@ -1037,6 +1001,7 @@ const assembleReviewContext = async (
   })
 
   return {
+    // The prompt input that is the same for every review phase
     promptContext: {
       conventions: conventionsForPrompt,
       conventionsFile: config.conventionsFile,
@@ -1045,8 +1010,11 @@ const assembleReviewContext = async (
       relatedFiles,
       relatedDocs,
     },
+    // Every path the model can see. A finding on any other path is dropped
     promptFilePaths,
+    // Lines for the status comment on what the context did and did not carry
     contextNotes,
+    // PR-facing line when the conventions file was truncated; null otherwise
     conventionsNote,
     summaryContext,
   }
