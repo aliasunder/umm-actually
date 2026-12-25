@@ -4111,6 +4111,12 @@ index 3333333..4444444 100644
             line: targetFinding.line,
             category: targetFinding.category,
             title: targetFinding.title,
+            duplicateOf: {
+              file: targetFinding.file,
+              category: "subtle_bugs",
+              line: targetFinding.line + 10,
+              title: targetFinding.title,
+            },
           },
         },
       ])
@@ -4159,6 +4165,12 @@ index 3333333..4444444 100644
             line: 145,
             category: droppedFinding.category,
             title: "Trim the name before the check",
+            duplicateOf: {
+              file: droppedFinding.file,
+              category: droppedFinding.category,
+              line: 145,
+              title: "Guard the empty name",
+            },
           },
         },
       ])
@@ -4191,6 +4203,12 @@ index 3333333..4444444 100644
             line: droppedFinding.line,
             category: droppedFinding.category,
             title: "Trim the name before the check",
+            duplicateOf: {
+              file: "src/other.ts",
+              category: "security",
+              line: 50,
+              title: "Trim the name before the check",
+            },
           },
         },
       ])
