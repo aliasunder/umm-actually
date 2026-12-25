@@ -626,18 +626,32 @@ ${PRIOR_BOT_COMMENTS_RULE}
     const userPrompt = buildUserPrompt({
       ...makeUserPromptParts(),
       conventions: tenLines,
-      relatedFiles: [{ path: "src/caller.ts", content: tenLines, includedAs: "full" as const }],
-      relatedDocs: [{ path: "docs/api.md", content: tenLines, includedAs: "full" as const }],
+      relatedFiles: [
+        {
+          path: "src/caller.ts",
+          content: tenLines,
+          includedAs: "full" as const,
+          reason: "references changed-file src/greeter.ts",
+        },
+      ],
+      relatedDocs: [
+        {
+          path: "docs/api.md",
+          content: tenLines,
+          includedAs: "full" as const,
+          reason: "mentions src/greeter.ts",
+        },
+      ],
     })
 
     expect(userPrompt).toContain(
       `<conventions-abc123def456 path="AGENTS.md">\n${tenLinesNumbered}\n</conventions-abc123def456 path="AGENTS.md">`,
     )
     expect(userPrompt).toContain(
-      `<file-abc123def456 path="src/caller.ts">\n${tenLinesNumbered}\n</file-abc123def456 path="src/caller.ts">`,
+      `<file-abc123def456 path="src/caller.ts" reason="references changed-file src/greeter.ts">\n${tenLinesNumbered}\n</file-abc123def456 path="src/caller.ts">`,
     )
     expect(userPrompt).toContain(
-      `<file-abc123def456 path="docs/api.md">\n${tenLinesNumbered}\n</file-abc123def456 path="docs/api.md">`,
+      `<file-abc123def456 path="docs/api.md" reason="mentions src/greeter.ts">\n${tenLinesNumbered}\n</file-abc123def456 path="docs/api.md">`,
     )
   })
 
