@@ -275,13 +275,13 @@ const addLineNumbers = (text: string): string => {
   // The empty text after a final newline is not a line of the file
   const lineCount = text.endsWith("\n") ? lines.length - 1 : lines.length
 
-  return lines
-    .map((line, index) => {
-      const lineNumber = index + 1
-      const needsLineNumber = lineNumber % LINE_NUMBER_INTERVAL === 0 && lineNumber <= lineCount
-      return needsLineNumber ? `L${lineNumber}| ${line}` : line
-    })
-    .join("\n")
+  const renderLine = (line: string, index: number): string => {
+    const lineNumber = index + 1
+    const needsLineNumber = lineNumber % LINE_NUMBER_INTERVAL === 0 && lineNumber <= lineCount
+    return needsLineNumber ? `L${lineNumber}| ${line}` : line
+  }
+
+  return lines.map(renderLine).join("\n")
 }
 
 /** Cuts the text to its budget before numbering it, so the numbers never change
