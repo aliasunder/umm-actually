@@ -10,6 +10,7 @@ import {
   renderExcludedFileLines,
   renderExcludedFilesNote,
   summarizeExclusionSources,
+  type ExcludedDiffFile,
 } from "./diff/exclusion.js"
 import { decodeQuotedFilePaths } from "./diff/quoted-paths.js"
 import { describeError, type Logger } from "./logger.js"
@@ -75,7 +76,8 @@ import {
 import { selectFindings } from "./review/select-findings.js"
 import { normalizeWorkspacePath } from "./review/workspace-path.js"
 
-/** Priority docs use this share before full changed-file reads. */
+/** The priority-doc floor, as a share of the context budget. readContextFiles
+ *  says which reads the floor protects priority docs from. */
 const PRIORITY_DOCS_BUDGET_FLOOR_RATIO = 0.1
 
 export type ReviewContext = {
@@ -563,6 +565,463 @@ const incompletePhaseIds = (phases: PhaseStatus[]): string[] => {
   return phases.filter((phase) => phase.status === "failed").map((phase) => phase.phase)
 }
 
+/** The files the prompt carries besides the conventions file, by the read that
+ *  found them, and the token figures the run log and the job summary report. */
+type ContextFiles = {
+  changedFiles: PromptFile[]
+  relatedFiles: PromptFile[]
+  /** Related files the `max_related_files` count left out. */
+  relatedFilesExcludedPaths: string[]
+  /** In the order the priority_docs input lists them. */
+  priorityDocFiles: PromptFile[]
+  /** Docs sent because they mention a changed path. */
+  mentionMatchedDocs: PromptFile[]
+  /** Mention-matched docs the `max_related_docs` count left out. */
+  docsExcludedPaths: string[]
+  /** Paths whose full text the prompt carries outside the priority-doc
+   *  section, so a priority doc among them is in context without being read. */
+  pathsSentInFullElsewhere: string[]
+  /** What the early priority-doc read spent plus what was held back for the
+   *  late one. */
+  priorityDocReservedTokens: number
+  /** What the late priority-doc read left for the mention-matched docs. */
+  mentionMatchedDocsBudgetTokens: number
+}
+
+/** Reads the workspace files the prompt carries within the tokens the diff
+ *  leaves. Every read spends from what the reads before it left, and skips a
+ *  path whose full text the prompt already has:
+ *  1. Early priority-doc read, which may spend up to the priority-doc floor. It
+ *     runs first so a large PR cannot crowd every priority doc out.
+ *  2. Changed files. They may use whatever the early read did not spend.
+ *  3. Related files, the callers of the changed code. While a priority doc is
+ *     still missing, the unspent part of the floor is held back from them.
+ *  4. Late priority-doc read, which retries the missing docs with everything
+ *     left, the held-back tokens included.
+ *  5. Docs that mention a changed path. */
+const readContextFiles = async ({
+  config,
+  contextReader,
+  changedPaths,
+  reviewablePriorityDocs,
+  diffExcludedPaths,
+  conventionsSentInFull,
+  fileBudgetTokens,
+}: {
+  config: ActionConfig
+  contextReader: ContextReader
+  changedPaths: string[]
+  /** The configured priority docs that diff exclusion left in the review. */
+  reviewablePriorityDocs: string[]
+  diffExcludedPaths: string[]
+  /** True when the prompt's conventions section carries the whole file. */
+  conventionsSentInFull: boolean
+  /** The context budget minus the diff. The conventions section has a budget
+   *  of its own and is not counted here. */
+  fileBudgetTokens: number
+}): Promise<ContextFiles> => {
+  // Read 1: priority docs, up to the floor. The clamp to the file budget is
+  // defensive: the pipeline skips a diff over half the context budget, so the
+  // file budget is larger than the floor.
+  const priorityDocFloorTokens = Math.min(
+    Math.floor(config.contextBudgetTokens * PRIORITY_DOCS_BUDGET_FLOOR_RATIO),
+    fileBudgetTokens,
+  )
+
+  // Reads 2 to 4 list the conventions file among the paths they must not send
+  // again. Read 1 drops it from the docs it asks for instead, so read 1 is
+  // skipped when no other doc needs it.
+  const conventionsPathIfSentInFull = conventionsSentInFull ? [config.conventionsFile] : []
+  const normalizedConventionsPath = posix.normalize(config.conventionsFile)
+  const priorityDocsOutsideConventions = conventionsSentInFull
+    ? reviewablePriorityDocs.filter((docPath) => {
+        return posix.normalize(docPath) !== normalizedConventionsPath
+      })
+    : reviewablePriorityDocs
+
+  // A changed doc that misses this read can still arrive as a changed file, so
+  // unchanged docs go first. Each group keeps its configured order.
+  const normalizedChangedPaths = new Set(
+    changedPaths.map((changedPath) => posix.normalize(changedPath)),
+  )
+  const isChangedDoc = (docPath: string): boolean => {
+    return normalizedChangedPaths.has(posix.normalize(docPath))
+  }
+  const priorityDocsInReadOrder = [
+    ...priorityDocsOutsideConventions.filter((docPath) => !isChangedDoc(docPath)),
+    ...priorityDocsOutsideConventions.filter(isChangedDoc),
+  ]
+
+  const needsEarlyDocRead = priorityDocsInReadOrder.length > 0 && priorityDocFloorTokens > 0
+  const earlyDocRead = needsEarlyDocRead
+    ? await contextReader.readPriorityDocs({
+        priorityDocs: priorityDocsInReadOrder,
+        budgetTokens: priorityDocFloorTokens,
+        excludePaths: [],
+      })
+    : { files: [], remainingTokens: priorityDocFloorTokens }
+  const earlyDocPaths = earlyDocRead.files.map((file) => file.path)
+  const unspentFloorTokens = earlyDocRead.remainingTokens
+  const earlyDocTokens = priorityDocFloorTokens - unspentFloorTokens
+
+  // Read 2: changed files. One whose full text the prompt already has is sent
+  // diff-only.
+  const changedFileRead = await contextReader.readChangedFiles({
+    changedPaths,
+    budgetTokens: fileBudgetTokens - earlyDocTokens,
+    diffOnlyPaths: [...conventionsPathIfSentInFull, ...earlyDocPaths],
+  })
+  const tokensAfterChangedFiles = changedFileRead.remainingTokens
+  const fullChangedFilePaths = changedFileRead.files
+    .filter((file) => file.includedAs === "full")
+    .map((file) => file.path)
+
+  // Read 3: related files. A priority doc whose full text is not in the prompt
+  // yet needs the late read. The early read does not report why it left a doc
+  // out, so a configured doc that does not exist counts as well, and holds
+  // tokens back from related files on every run.
+  const normalizedPathsSentSoFar = new Set(
+    [...earlyDocPaths, ...fullChangedFilePaths, ...conventionsPathIfSentInFull].map((sentPath) => {
+      return posix.normalize(sentPath)
+    }),
+  )
+  const needsLateDocRead = reviewablePriorityDocs.some((docPath) => {
+    return !normalizedPathsSentSoFar.has(posix.normalize(docPath))
+  })
+
+  // Changed files may have used part of the unspent floor, so no more than what
+  // they left can be held back
+  const heldBackTokens = needsLateDocRead
+    ? Math.min(unspentFloorTokens, tokensAfterChangedFiles)
+    : 0
+
+  // The scan skips changed files itself, so they are not listed here
+  const relatedFileRead = config.traceRelatedFiles
+    ? await contextReader.findRelatedFiles({
+        changedPaths,
+        budgetTokens: tokensAfterChangedFiles - heldBackTokens,
+        excludePaths: [...diffExcludedPaths, ...earlyDocPaths, ...conventionsPathIfSentInFull],
+      })
+    : { files: [], excludedByCapPaths: [] }
+
+  // Read 4: the priority docs still missing. heldBackTokens is not subtracted
+  // here, because those tokens were kept from related files for this read. The
+  // related-file scan does not return what it spent, so its spend is counted
+  // with the same estimate the scan uses. The clamp is defensive: the scan
+  // stays within its budget.
+  const relatedFileTokens = sumBy(relatedFileRead.files, (file) => estimateTokens(file.content))
+  const lateDocBudgetTokens = Math.max(0, tokensAfterChangedFiles - relatedFileTokens)
+
+  // Two kinds of path are left out on purpose:
+  // - Early-read docs, which the prompt carries in the priority-doc section.
+  //   Listing them would report them as already in context as well as read.
+  // - Changed files sent diff-only, whose full text the prompt still lacks.
+  const pathsSentInFullElsewhere = [
+    ...fullChangedFilePaths,
+    ...relatedFileRead.files.map((file) => file.path),
+    ...conventionsPathIfSentInFull,
+  ]
+  const lateDocRead = needsLateDocRead
+    ? await contextReader.readPriorityDocs({
+        priorityDocs: reviewablePriorityDocs,
+        budgetTokens: lateDocBudgetTokens,
+        excludePaths: [...earlyDocPaths, ...pathsSentInFullElsewhere],
+      })
+    : { files: [], remainingTokens: lateDocBudgetTokens }
+
+  // The two reads together can return docs out of their configured order
+  const configuredDocOrder = reviewablePriorityDocs.map((docPath) => posix.normalize(docPath))
+  const priorityDocFiles = [...earlyDocRead.files, ...lateDocRead.files].toSorted(
+    (leftFile, rightFile) => {
+      return (
+        configuredDocOrder.indexOf(posix.normalize(leftFile.path)) -
+        configuredDocOrder.indexOf(posix.normalize(rightFile.path))
+      )
+    },
+  )
+
+  // Read 5: docs that mention a changed path. Every configured priority doc is
+  // excluded, whether it was read, left out or excluded from the diff, because
+  // the priority-doc reads own those paths. The scan skips changed files
+  // itself, and it reads other file types than the related-file scan.
+  const mentionMatchedDocRead = config.traceRelatedFiles
+    ? await contextReader.findRelatedDocs({
+        changedPaths,
+        budgetTokens: lateDocRead.remainingTokens,
+        conventionsFile: config.conventionsFile,
+        excludePaths: [...config.priorityDocs, ...diffExcludedPaths],
+      })
+    : { files: [], excludedByCapPaths: [] }
+
+  return {
+    changedFiles: changedFileRead.files,
+    relatedFiles: relatedFileRead.files,
+    relatedFilesExcludedPaths: relatedFileRead.excludedByCapPaths,
+    priorityDocFiles,
+    mentionMatchedDocs: mentionMatchedDocRead.files,
+    docsExcludedPaths: mentionMatchedDocRead.excludedByCapPaths,
+    pathsSentInFullElsewhere,
+    priorityDocReservedTokens: earlyDocTokens + heldBackTokens,
+    mentionMatchedDocsBudgetTokens: lateDocRead.remainingTokens,
+  }
+}
+
+/** Gathers what the prompt carries besides the diff, and describes it for the
+ *  finding filter, the status comment and the job summary. */
+const assembleReviewContext = async (
+  {
+    config,
+    contextReader,
+    reviewableFiles,
+    excludedDiffFiles,
+    diffTokens,
+  }: {
+    config: ActionConfig
+    contextReader: ContextReader
+    reviewableFiles: parseDiff.File[]
+    excludedDiffFiles: ExcludedDiffFile[]
+    diffTokens: number
+  },
+  logger: Logger,
+) => {
+  // The excluded-files note tells the model these files' content is not shown,
+  // so no read below may bring that content back in. Excluded paths arrive
+  // normalized, so only the configured doc paths are normalized here.
+  const diffExcludedPaths = excludedDiffFiles.map((file) => file.path)
+  const diffExcludedPathSet = new Set(diffExcludedPaths)
+  const reviewablePriorityDocs = config.priorityDocs.filter(
+    (docPath) => !diffExcludedPathSet.has(posix.normalize(docPath)),
+  )
+
+  // A rename contributes its old path too, so the import scanner finds
+  // callers that still reference the pre-rename path. The changed-file read
+  // sends that path diff-only, because the checkout no longer has the file.
+  const changedPaths = reviewableFiles.flatMap((file) => {
+    const toPath = newFilePath(file)
+    const fromPath = file.from
+
+    // A deleted file has no new path, because parse-diff sets `to` to
+    // "/dev/null" whenever it sets `deleted`. deletedPaths holds its old path
+    if (!toPath) return []
+
+    // parse-diff sets `from` to "/dev/null" for an added file, as it sets `to`
+    // for a deleted one. `from` is undefined only when parse-diff cannot read
+    // the file's diff header. Neither value is a pre-rename path worth tracing
+    if (!fromPath || fromPath === "/dev/null" || fromPath === toPath) return [toPath]
+
+    return [toPath, fromPath]
+  })
+  const deletedPaths = reviewableFiles.flatMap((file) => {
+    return file.deleted && file.from ? [file.from] : []
+  })
+
+  const conventions = await contextReader.readConventions({
+    conventionsFile: config.conventionsFile,
+  })
+
+  // The conventions file has its own prompt section. When that section carries
+  // the whole file, no other read sends a second copy. When it truncates the
+  // file, the other reads stay free to send the only full one.
+  const conventionsSentInFull =
+    conventions !== null && conventionsRenderInFull(conventions, config.conventionsBudgetTokens)
+
+  const {
+    changedFiles,
+    relatedFiles,
+    relatedFilesExcludedPaths,
+    priorityDocFiles,
+    mentionMatchedDocs,
+    docsExcludedPaths,
+    pathsSentInFullElsewhere,
+    priorityDocReservedTokens,
+    mentionMatchedDocsBudgetTokens,
+  } = await readContextFiles({
+    config,
+    contextReader,
+    changedPaths,
+    reviewablePriorityDocs,
+    diffExcludedPaths,
+    conventionsSentInFull,
+    fileBudgetTokens: config.contextBudgetTokens - diffTokens,
+  })
+
+  // A new conventions file's diff hunks carry every line of it. A binary file's
+  // diff has no hunks, so it carries nothing.
+  const conventionsAddedInDiff = reviewableFiles.some((file) => {
+    const toPath = newFilePath(file)
+
+    // Every added file has a new path, so this check skips no added file. It
+    // narrows toPath's type for the comparison below.
+    if (!toPath) return false
+
+    return (
+      Boolean(file.new) &&
+      file.chunks.length > 0 &&
+      posix.normalize(toPath) === posix.normalize(config.conventionsFile)
+    )
+  })
+
+  // Runs after the reads because, when the conventions section truncates, the
+  // classifier looks for a full copy among the files read above. Its `full`
+  // status is the same fits-in-section check as conventionsSentInFull.
+  const conventionsCoverage = classifyConventionsCoverage({
+    conventions,
+    conventionsFile: config.conventionsFile,
+    conventionsBudgetTokens: config.conventionsBudgetTokens,
+    priorityDocFiles,
+    changedFiles,
+    relatedFiles,
+    conventionsAddedInDiff,
+  })
+  const conventionsNote = buildConventionsNote({
+    conventionsCoverage,
+    conventionsFile: config.conventionsFile,
+    // The raw input, not reviewablePriorityDocs: a listing the diff exclusion
+    // dropped still means the operator listed the file, so the note must not
+    // advise listing it
+    listedInPriorityDocs: config.priorityDocs.some((docPath) => {
+      return posix.normalize(docPath) === posix.normalize(config.conventionsFile)
+    }),
+  })
+
+  // Logged before any model call so the warning survives a run that fails later
+  if (conventionsCoverage.status === "truncated" && !conventionsCoverage.fullCopyChannel) {
+    logger.warn("conventions file truncated with no full copy in context", {
+      conventionsFile: config.conventionsFile,
+      conventionsCharacters: conventionsCoverage.totalCharacters,
+      conventionsCharacterCap: conventionsCoverage.characterCap,
+    })
+  }
+
+  // When the conventions section truncated but priority docs read the full
+  // file, suppress the truncated head — the full copy in the priority-docs
+  // section is strictly better, and rendering both spends the whole
+  // conventions budget on a duplicate.
+  const conventionsReadInFullByPriorityDocs =
+    conventionsCoverage.status === "truncated" &&
+    conventionsCoverage.fullCopyChannel === "priority-docs"
+
+  if (conventionsReadInFullByPriorityDocs) {
+    logger.info(
+      "conventions file read in full by priority-doc channel — suppressing truncated conventions section to avoid duplication",
+      {
+        conventionsFile: config.conventionsFile,
+        conventionsCharacters: conventionsCoverage.totalCharacters,
+        conventionsCharacterCap: conventionsCoverage.characterCap,
+      },
+    )
+  }
+
+  // In that case the section holds one line that points the model to the full
+  // copy. The section still names the conventions file, and the priority-doc
+  // copy has the same path once normalized, so a finding on the file is
+  // accepted whichever spelling the model quotes.
+  const conventionsForPrompt = conventionsReadInFullByPriorityDocs
+    ? "(conventions file included in full as priority documentation below — ground convention findings in that copy)"
+    : conventions
+
+  // The prompt has one section for both kinds of doc
+  const relatedDocs = [...priorityDocFiles, ...mentionMatchedDocs]
+
+  // A PR can change the conventions file while diff exclusion removes it from
+  // the review. The excluded-files note then tells the model the file's
+  // content was not shown, though the conventions section still sends it as
+  // the rubric. Leaving its path out here drops findings on it like findings
+  // on any other excluded file. Without this check, those findings would post.
+  const acceptsConventionsFindings =
+    conventions !== null && !diffExcludedPathSet.has(posix.normalize(config.conventionsFile))
+
+  // The paths the diff headers print, the file blocks' paths, and the
+  // conventions section's. They go in as written: filterUnknownFileFindings
+  // normalizes both sides with normalizeWorkspacePath, which also strips a
+  // leading or trailing "/" that posix.normalize keeps.
+  const promptFilePaths = [
+    ...changedPaths,
+    ...deletedPaths,
+    ...changedFiles.map((file) => file.path),
+    ...relatedFiles.map((file) => file.path),
+    ...relatedDocs.map((file) => file.path),
+    ...(acceptsConventionsFindings ? [config.conventionsFile] : []),
+  ]
+
+  // The job summary's account of the context
+  const summaryContext = {
+    conventionsFile: config.conventionsFile,
+    conventionsCoverage,
+    changedFilePaths: changedFiles.map((file) => file.path),
+    relatedFilePaths: relatedFiles.map((file) => file.path),
+    relatedFilesExcludedPaths,
+    priorityDocPaths: priorityDocFiles.map((file) => file.path),
+    priorityDocsInContextPaths: findInContextPriorityDocs({
+      priorityDocs: reviewablePriorityDocs,
+      priorityDocsInContext: pathsSentInFullElsewhere,
+    }),
+    priorityDocsAbsentPaths: findAbsentPriorityDocs({
+      priorityDocs: reviewablePriorityDocs,
+      priorityDocsInContext: pathsSentInFullElsewhere,
+      priorityDocsRead: priorityDocFiles,
+    }),
+    mentionMatchedDocPaths: mentionMatchedDocs.map((file) => file.path),
+    docsExcludedPaths,
+    tokenBudgetTotal: config.contextBudgetTokens,
+    tokenBudgetUsedByDiff: diffTokens,
+    tokenBudgetPriorityDocFloor: priorityDocReservedTokens,
+    tokenBudgetRemainingForDocs: mentionMatchedDocsBudgetTokens,
+  }
+
+  logger.info("context sent to model", {
+    conventionsFile: describeConventionsContext({
+      conventionsFile: config.conventionsFile,
+      conventionsFound: conventions !== null,
+      conventionsReadInFullByPriorityDocs,
+    }),
+    changedFilesCount: changedFiles.length,
+    changedFilePaths: summaryContext.changedFilePaths.join(", "),
+    relatedFilesCount: relatedFiles.length,
+    relatedFilePaths: summaryContext.relatedFilePaths.join(", ") || "none",
+    relatedFilesExcludedCount: relatedFilesExcludedPaths.length,
+    relatedFilesExcludedPaths: relatedFilesExcludedPaths.join(", ") || "none",
+    priorityDocsReadCount: priorityDocFiles.length,
+    priorityDocPaths: summaryContext.priorityDocPaths.join(", ") || "none",
+    mentionMatchedDocsCount: mentionMatchedDocs.length,
+    mentionMatchedDocPaths: summaryContext.mentionMatchedDocPaths.join(", ") || "none",
+    docsExcludedCount: docsExcludedPaths.length,
+    docsExcludedPaths: docsExcludedPaths.join(", ") || "none",
+    tokenBudgetTotal: summaryContext.tokenBudgetTotal,
+    tokenBudgetUsedByDiff: summaryContext.tokenBudgetUsedByDiff,
+    tokenBudgetPriorityDocFloor: summaryContext.tokenBudgetPriorityDocFloor,
+    tokenBudgetRemainingForDocs: summaryContext.tokenBudgetRemainingForDocs,
+  })
+
+  const contextNotes = buildContextNotes({
+    priorityDocs: reviewablePriorityDocs,
+    priorityDocsInContext: pathsSentInFullElsewhere,
+    priorityDocsRead: priorityDocFiles,
+    relatedFilesExcludedPaths,
+    docsExcludedPaths,
+    diffExcludedFiles: excludedDiffFiles,
+  })
+
+  return {
+    // The prompt input that is the same for every review phase
+    promptContext: {
+      conventions: conventionsForPrompt,
+      conventionsFile: config.conventionsFile,
+      conventionsBudgetTokens: config.conventionsBudgetTokens,
+      changedFiles,
+      relatedFiles,
+      relatedDocs,
+    },
+    // Every path the model can see. A finding on any other path is dropped
+    promptFilePaths,
+    // Lines for the status comment on what the context did and did not carry
+    contextNotes,
+    // PR-facing line when the conventions file was truncated; null otherwise
+    conventionsNote,
+    summaryContext,
+  }
+}
+
 /** Runs everything after PR-context resolution, from the diff fetch through
  *  the status comment. orchestrate brackets it with the check-run lifecycle. */
 const runReviewPipeline = async (
@@ -578,7 +1037,6 @@ const runReviewPipeline = async (
     stages: ReviewStage[]
   },
   logger: Logger,
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 ): Promise<OrchestrateResult> => {
   const { config, githubClient, contextReader, generateFindings } = deps
 
@@ -659,7 +1117,7 @@ const runReviewPipeline = async (
   const diffTokens = estimateTokens(annotatedDiff)
 
   // The diff may use at most half the context budget. Context files get
-  // whatever the diff leaves (fileBudgetTokens below)
+  // whatever the diff leaves
   const diffTokenLimit = Math.floor(config.contextBudgetTokens / 2)
 
   if (diffTokens > diffTokenLimit) {
@@ -685,340 +1143,11 @@ const runReviewPipeline = async (
     }
   }
 
-  // Diff-excluded files must stay out of every context channel: the trailer
-  // told the model their content is not shown, so neither the related-file
-  // and doc scans nor the priority-doc read may pull that content back in.
-  // Excluded paths arrive normalized, so only the configured doc paths are
-  // normalized here.
-  const diffExcludedPaths = excludedDiffFiles.map((file) => file.path)
-  const diffExcludedPathSet = new Set(diffExcludedPaths)
-  const reviewablePriorityDocs = config.priorityDocs.filter(
-    (docPath) => !diffExcludedPathSet.has(posix.normalize(docPath)),
-  )
-
-  // A rename contributes its old path too, so the import scanner finds
-  // callers that still reference the pre-rename path
-  const changedPaths = reviewableFiles.flatMap((file) => {
-    const toPath = newFilePath(file)
-    const fromPath = file.from
-
-    // A deleted file has no new path, because parse-diff sets `to` to
-    // "/dev/null" whenever it sets `deleted`. Its old path joins the prompt's
-    // file paths through deletedPaths below
-    if (!toPath) return []
-
-    // parse-diff sets `from` to "/dev/null" for an added file, as it sets `to`
-    // for a deleted one. `from` is undefined only when parse-diff cannot read
-    // the file's diff header. Neither value is a pre-rename path worth tracing
-    if (!fromPath || fromPath === "/dev/null" || fromPath === toPath) return [toPath]
-
-    return [toPath, fromPath]
-  })
-
-  const conventions = await contextReader.readConventions({
-    conventionsFile: config.conventionsFile,
-  })
-
-  // The conventions file has its own prompt section. When that section carries
-  // the whole file, a changed conventions file would be rendered twice — so the
-  // changed-files channel carries it diff-only. When the section is truncated
-  // instead, the changed-files copy is the only full one and stays full.
-  const conventionsAlreadyRenderedInFull =
-    conventions !== null && conventionsRenderInFull(conventions, config.conventionsBudgetTokens)
-
-  // The conventions path when its section carries the whole file, else empty.
-  // Each channel below spreads it into the paths it must not send again.
-  const conventionsFullCopyPaths = conventionsAlreadyRenderedInFull ? [config.conventionsFile] : []
-
-  const fileBudgetTokens = config.contextBudgetTokens - diffTokens
-
-  // The floor is a share of the whole context budget, but never more than the
-  // budget the diff leaves over.
-  const priorityDocFloorLimit = Math.min(
-    Math.floor(config.contextBudgetTokens * PRIORITY_DOCS_BUDGET_FLOOR_RATIO),
-    fileBudgetTokens,
-  )
-
-  // A conventions file whose section already carries it whole needs no second
-  // full copy from the priority-doc channel.
-  const priorityDocsNeedingFullCopy = reviewablePriorityDocs.filter((docPath) => {
-    return !(
-      conventionsAlreadyRenderedInFull &&
-      posix.normalize(docPath) === posix.normalize(config.conventionsFile)
+  const { promptContext, promptFilePaths, contextNotes, conventionsNote, summaryContext } =
+    await assembleReviewContext(
+      { config, contextReader, reviewableFiles, excludedDiffFiles, diffTokens },
+      logger,
     )
-  })
-
-  // Unchanged docs have no changed-file channel, so give them first claim
-  // on the floor while keeping configured order within each group.
-  const changedPathSet = new Set(changedPaths.map((changedPath) => posix.normalize(changedPath)))
-  const earlyPriorityDocsInReadOrder = [
-    ...priorityDocsNeedingFullCopy.filter(
-      (docPath) => !changedPathSet.has(posix.normalize(docPath)),
-    ),
-    ...priorityDocsNeedingFullCopy.filter((docPath) => {
-      return changedPathSet.has(posix.normalize(docPath))
-    }),
-  ]
-
-  // Priority-doc budget, in read order:
-  // 1. Early read: docs spend up to the floor limit before changed files read.
-  // 2. Changed files get the file budget minus what the early read spent.
-  // 3. If a doc is still missing, the unspent floor is held back from related files.
-  // 4. Late read: missing docs retry with whatever changed and related files left.
-  //
-  // Zero when no doc needs the early read or the diff left no floor — either
-  // way the read is skipped and spends nothing.
-  const earlyPriorityDocBudget = earlyPriorityDocsInReadOrder.length > 0 ? priorityDocFloorLimit : 0
-  const earlyPriorityDocsResult =
-    earlyPriorityDocBudget > 0
-      ? await contextReader.readPriorityDocs({
-          priorityDocs: earlyPriorityDocsInReadOrder,
-          budgetTokens: earlyPriorityDocBudget,
-          excludePaths: [],
-        })
-      : { files: [], remainingTokens: earlyPriorityDocBudget }
-  const earlyPriorityDocFiles = earlyPriorityDocsResult.files
-  const earlyPriorityDocTokens = earlyPriorityDocBudget - earlyPriorityDocsResult.remainingTokens
-
-  // A changed doc already read in full above is sent diff-only here, so its
-  // full text reaches the prompt once.
-  const { files: changedFiles, remainingTokens } = await contextReader.readChangedFiles({
-    changedPaths,
-    budgetTokens: fileBudgetTokens - earlyPriorityDocTokens,
-    diffOnlyPaths: [...conventionsFullCopyPaths, ...earlyPriorityDocFiles.map((file) => file.path)],
-  })
-
-  // Keep only the unspent part of the floor for docs still missing after
-  // changed-file reads, so related files cannot consume it.
-  const preFloorInContext = new Set([
-    ...earlyPriorityDocFiles.map((file) => posix.normalize(file.path)),
-    ...changedFiles
-      .filter((file) => file.includedAs === "full")
-      .map((file) => posix.normalize(file.path)),
-    ...conventionsFullCopyPaths.map((conventionsPath) => posix.normalize(conventionsPath)),
-  ])
-  const needsPriorityDocFloor = reviewablePriorityDocs.some(
-    (docPath) => !preFloorInContext.has(posix.normalize(docPath)),
-  )
-  const remainingPriorityDocFloor = needsPriorityDocFloor
-    ? Math.min(priorityDocFloorLimit - earlyPriorityDocTokens, remainingTokens)
-    : 0
-  const priorityDocFloor = earlyPriorityDocTokens + remainingPriorityDocFloor
-  const relatedFilesBudgetTokens = remainingTokens - remainingPriorityDocFloor
-
-  const relatedFilesResult = config.traceRelatedFiles
-    ? await contextReader.findRelatedFiles({
-        changedPaths,
-        budgetTokens: relatedFilesBudgetTokens,
-        excludePaths: [
-          ...diffExcludedPaths,
-          ...earlyPriorityDocFiles.map((file) => file.path),
-          ...conventionsFullCopyPaths,
-        ],
-      })
-    : { files: [], excludedByCapPaths: [] }
-
-  const relatedFiles = relatedFilesResult.files
-  const relatedFilesTokens = sumBy(relatedFiles, (file) => estimateTokens(file.content))
-  const docBudgetTokens = Math.max(0, remainingTokens - relatedFilesTokens)
-
-  // Every path whose full text a higher-priority channel already sent.
-  // Diff-only changed files are excluded — only diff hunks reached the
-  // prompt, so the priority-doc channel should still attempt a full read.
-  // The conventions file counts only when its section carries the whole
-  // file — when that section truncates, its full text has NOT been sent.
-  const priorityDocsInContext = [
-    ...changedFiles.filter((file) => file.includedAs === "full").map((file) => file.path),
-    ...relatedFiles.map((file) => file.path),
-    ...conventionsFullCopyPaths,
-  ]
-
-  // The late read retries any doc the early read couldn't fit, using whatever
-  // budget changed and related files left.
-  const latePriorityDocsResult = needsPriorityDocFloor
-    ? await contextReader.readPriorityDocs({
-        priorityDocs: reviewablePriorityDocs,
-        budgetTokens: docBudgetTokens,
-        excludePaths: [...earlyPriorityDocFiles.map((file) => file.path), ...priorityDocsInContext],
-      })
-    : { files: [], remainingTokens: docBudgetTokens }
-
-  // The two reads return docs in read order (unchanged docs first), so sort
-  // the merged list back into the order the priority_docs input lists them.
-  const priorityDocPathsInOrder = reviewablePriorityDocs.map((docPath) => {
-    return posix.normalize(docPath)
-  })
-  const priorityDocFiles = [...earlyPriorityDocFiles, ...latePriorityDocsResult.files].toSorted(
-    (leftFile, rightFile) => {
-      return (
-        priorityDocPathsInOrder.indexOf(posix.normalize(leftFile.path)) -
-        priorityDocPathsInOrder.indexOf(posix.normalize(rightFile.path))
-      )
-    },
-  )
-  const docRemainingTokens = latePriorityDocsResult.remainingTokens
-
-  // A new conventions file's diff hunks carry every line of it. A binary file's
-  // diff has no hunks, so it carries nothing.
-  const conventionsAddedInDiff = reviewableFiles.some((file) => {
-    const toPath = newFilePath(file)
-
-    // Every added file has a new path, so this check skips no added file. It
-    // narrows toPath's type for the comparison below.
-    if (!toPath) return false
-
-    return (
-      Boolean(file.new) &&
-      file.chunks.length > 0 &&
-      posix.normalize(toPath) === posix.normalize(config.conventionsFile)
-    )
-  })
-
-  // Runs after the reads because, when the conventions section truncates, the
-  // classifier looks for a full copy among the files read above. Its `full`
-  // status is the same fits-in-section check as conventionsAlreadyRenderedInFull.
-  const conventionsCoverage = classifyConventionsCoverage({
-    conventions,
-    conventionsFile: config.conventionsFile,
-    conventionsBudgetTokens: config.conventionsBudgetTokens,
-    priorityDocFiles,
-    changedFiles,
-    relatedFiles,
-    conventionsAddedInDiff,
-  })
-  const conventionsNote = buildConventionsNote({
-    conventionsCoverage,
-    conventionsFile: config.conventionsFile,
-    // The raw input, not reviewablePriorityDocs: a listing the diff exclusion
-    // dropped still means the operator listed the file, so the note must not
-    // advise listing it
-    listedInPriorityDocs: config.priorityDocs.some((docPath) => {
-      return posix.normalize(docPath) === posix.normalize(config.conventionsFile)
-    }),
-  })
-
-  // Logged before any model call so the warning survives a run that fails later
-  if (conventionsCoverage.status === "truncated" && !conventionsCoverage.fullCopyChannel) {
-    logger.warn("conventions file truncated with no full copy in context", {
-      conventionsFile: config.conventionsFile,
-      conventionsCharacters: conventionsCoverage.totalCharacters,
-      conventionsCharacterCap: conventionsCoverage.characterCap,
-    })
-  }
-
-  // When the conventions section truncated but priority docs read the full
-  // file, suppress the truncated head — the full copy in the priority-docs
-  // section is strictly better, and rendering both spends the whole
-  // conventions budget on a duplicate.
-  const conventionsReadInFullByPriorityDocs =
-    conventionsCoverage.status === "truncated" &&
-    conventionsCoverage.fullCopyChannel === "priority-docs"
-
-  if (conventionsReadInFullByPriorityDocs) {
-    logger.info(
-      "conventions file read in full by priority-doc channel — suppressing truncated conventions section to avoid duplication",
-      {
-        conventionsFile: config.conventionsFile,
-        conventionsCharacters: conventionsCoverage.totalCharacters,
-        conventionsCharacterCap: conventionsCoverage.characterCap,
-      },
-    )
-  }
-
-  // The placeholder still renders under the conventions file's path. The
-  // priority-doc block holding the full text carries a path that normalizes to
-  // it, so a finding quoting the file stays attributed to it.
-  const conventionsForPrompt = conventionsReadInFullByPriorityDocs
-    ? "(conventions file included in full as priority documentation below — ground convention findings in that copy)"
-    : conventions
-
-  const mentionMatchedDocsResult = config.traceRelatedFiles
-    ? await contextReader.findRelatedDocs({
-        changedPaths,
-        budgetTokens: docRemainingTokens,
-        conventionsFile: config.conventionsFile,
-        // Every configured priority doc, read or not: the priority-doc channel
-        // owns those paths, so mention-matching never sends a second copy or
-        // retries a doc that channel left out
-        excludePaths: [...config.priorityDocs, ...diffExcludedPaths],
-      })
-    : { files: [], excludedByCapPaths: [] }
-
-  const relatedDocs = [...priorityDocFiles, ...mentionMatchedDocsResult.files]
-
-  // Every path the model can see:
-  // - Diff headers. changedPaths holds each new path and a rename's old path,
-  //   which the header prints as "renamed from". A deleted file's header
-  //   names a path changedPaths lacks, so it is added here.
-  // - File blocks, and the conventions section when the file was found and
-  //   diff exclusion did not remove it.
-  // These paths go in as written: filterUnknownFileFindings normalizes both
-  // sides with normalizeWorkspacePath, which also strips a leading or
-  // trailing "/" that the posix.normalize sets above keep.
-  const deletedPaths = reviewableFiles.flatMap((file) => {
-    return file.deleted && file.from ? [file.from] : []
-  })
-
-  // A PR can change the conventions file while diff exclusion removes it from
-  // the review. The excluded-files note then tells the model the file's
-  // content was not shown, though the conventions section still sends it as
-  // the rubric. Leaving its path out here drops findings on it like findings
-  // on any other excluded file. Without this check, those findings would post.
-  const acceptsConventionsFindings =
-    conventions !== null && !diffExcludedPathSet.has(posix.normalize(config.conventionsFile))
-
-  const promptFilePaths = [
-    ...changedPaths,
-    ...deletedPaths,
-    ...changedFiles.map((file) => file.path),
-    ...relatedFiles.map((file) => file.path),
-    ...relatedDocs.map((file) => file.path),
-    ...(acceptsConventionsFindings ? [config.conventionsFile] : []),
-  ]
-
-  logger.info("context sent to model", {
-    conventionsFile: describeConventionsContext({
-      conventionsFile: config.conventionsFile,
-      conventionsFound: conventions !== null,
-      conventionsReadInFullByPriorityDocs,
-    }),
-    changedFilesCount: changedFiles.length,
-    changedFilePaths: changedFiles.map((file) => file.path).join(", "),
-    relatedFilesCount: relatedFiles.length,
-    relatedFilePaths: relatedFiles.map((file) => file.path).join(", ") || "none",
-    relatedFilesExcludedCount: relatedFilesResult.excludedByCapPaths.length,
-    relatedFilesExcludedPaths: relatedFilesResult.excludedByCapPaths.join(", ") || "none",
-    priorityDocsReadCount: priorityDocFiles.length,
-    priorityDocPaths: priorityDocFiles.map((file) => file.path).join(", ") || "none",
-    mentionMatchedDocsCount: mentionMatchedDocsResult.files.length,
-    mentionMatchedDocPaths:
-      mentionMatchedDocsResult.files.map((file) => file.path).join(", ") || "none",
-    docsExcludedCount: mentionMatchedDocsResult.excludedByCapPaths.length,
-    docsExcludedPaths: mentionMatchedDocsResult.excludedByCapPaths.join(", ") || "none",
-    tokenBudgetTotal: config.contextBudgetTokens,
-    tokenBudgetUsedByDiff: diffTokens,
-    tokenBudgetPriorityDocFloor: priorityDocFloor,
-    tokenBudgetRemainingForDocs: docRemainingTokens,
-  })
-
-  const priorityDocsInContextPaths = findInContextPriorityDocs({
-    priorityDocs: reviewablePriorityDocs,
-    priorityDocsInContext,
-  })
-  const priorityDocsAbsentPaths = findAbsentPriorityDocs({
-    priorityDocs: reviewablePriorityDocs,
-    priorityDocsInContext,
-    priorityDocsRead: priorityDocFiles,
-  })
-
-  const contextNotes = buildContextNotes({
-    priorityDocs: reviewablePriorityDocs,
-    priorityDocsInContext,
-    priorityDocsRead: priorityDocFiles,
-    relatedFilesExcludedPaths: relatedFilesResult.excludedByCapPaths,
-    docsExcludedPaths: mentionMatchedDocsResult.excludedByCapPaths,
-    diffExcludedFiles: excludedDiffFiles,
-  })
 
   // Prior bot comments go into the prompt, so the model sees what is already
   // posted and skips conceptual duplicates. Positional dedup uses them too
@@ -1039,12 +1168,7 @@ const runReviewPipeline = async (
     return generateFindings({
       prContext,
       phase,
-      conventions: conventionsForPrompt,
-      conventionsFile: config.conventionsFile,
-      conventionsBudgetTokens: config.conventionsBudgetTokens,
-      changedFiles,
-      relatedFiles,
-      relatedDocs,
+      ...promptContext,
       annotatedDiff,
       priorFindings,
       priorBotComments,
@@ -1077,7 +1201,7 @@ const runReviewPipeline = async (
     return filterUnknownFileFindings({
       findings,
       knownPaths: promptFilePaths,
-      excludedPaths: diffExcludedPaths,
+      excludedPaths: excludedDiffFiles.map((file) => file.path),
     })
   }
   const filteredPhases = completedPhases.map((outcome) => {
@@ -1252,23 +1376,10 @@ const runReviewPipeline = async (
 
   const reviewSummaryMarkdown = renderReviewSummary({
     prContext,
-    conventionsFile: config.conventionsFile,
-    conventionsCoverage,
+    ...summaryContext,
     phasesCompleted: completedPhases.map((outcome) => outcome.phase.id),
     phasesIncomplete: incompletePhaseIds(phases),
     reviewDeadlineExceeded: coverageLostToReviewDeadline,
-    changedFilePaths: changedFiles.map((file) => file.path),
-    relatedFilePaths: relatedFiles.map((file) => file.path),
-    relatedFilesExcludedPaths: relatedFilesResult.excludedByCapPaths,
-    priorityDocPaths: priorityDocFiles.map((file) => file.path),
-    priorityDocsInContextPaths,
-    priorityDocsAbsentPaths,
-    mentionMatchedDocPaths: mentionMatchedDocsResult.files.map((file) => file.path),
-    docsExcludedPaths: mentionMatchedDocsResult.excludedByCapPaths,
-    tokenBudgetTotal: config.contextBudgetTokens,
-    tokenBudgetUsedByDiff: diffTokens,
-    tokenBudgetPriorityDocFloor: priorityDocFloor,
-    tokenBudgetRemainingForDocs: docRemainingTokens,
     totalFromModel,
     droppedAsNonFinding,
     droppedAsUnknownFile,
