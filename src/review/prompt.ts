@@ -336,19 +336,23 @@ leave out a defect the code still shows because of a reply, add one line to
 Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
 Do not report that an earlier finding is now addressed.`
 
+/** With every `<` escaped, a finding or a reply holds no tag, so nothing it quotes
+ *  from the PR can look like a maintainer's reply. */
+const escapeTagOpenings = (text: string): string => text.replaceAll("<", "&lt;")
+
 /** Where the finding sits and whether its thread is resolved. An inline comment's
  *  body names no file, and the rule above depends on the place. */
 const renderThreadAttributes = (thread: PriorBotComment["thread"]): string => {
   if (!thread) return ""
 
-  const pathAttribute = ` path="${escapeAttributeValue(thread.path)}"`
+  const pathAttribute = ` path="${escapeTagOpenings(escapeAttributeValue(thread.path))}"`
   const lineAttribute = thread.line ? ` line="${thread.line}"` : ""
   const threadState = thread.isResolved ? "resolved" : "open"
   return `${pathAttribute}${lineAttribute} thread="${threadState}"`
 }
 
-/** The finding and each reply get suffixed tags of their own, so text a finding
- *  quotes from the PR can't pass for a maintainer's reply. */
+/** The finding and each reply get suffixed tags of their own, which tell the bot's
+ *  words from a maintainer's. */
 const renderPriorBotComment = (
   { body, thread }: PriorBotComment,
   delimiterNonce: string,
@@ -359,8 +363,8 @@ const renderPriorBotComment = (
 
   return [
     `<${findingTag}${renderThreadAttributes(thread)}>`,
-    body,
-    ...replies.map((reply) => `<${replyTag}>\n${reply}\n</${replyTag}>`),
+    escapeTagOpenings(body),
+    ...replies.map((reply) => `<${replyTag}>\n${escapeTagOpenings(reply)}\n</${replyTag}>`),
     `</${findingTag}>`,
   ].join("\n")
 }

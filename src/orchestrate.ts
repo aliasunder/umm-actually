@@ -138,10 +138,11 @@ const PRIOR_COMMENT_CAP = 100
 /** Strips the trailing dedup anchor from a comment body so the model
  *  doesn't see the dedup infrastructure in the prior-comments section. */
 const stripAnchorComment = (body: string): string => {
-  /** The hidden `<!-- umm-actually:… -->` anchor at the end of a comment,
-   *  plus the newlines before it. */
-  const TRAILING_ANCHOR_PATTERN = /\n*<!-- umm-actually:.+? -->\s*$/
-  return body.replace(TRAILING_ANCHOR_PATTERN, "")
+  /** The hidden `<!-- umm-actually:… -->` anchor at the end of a comment. The
+   *  newlines before it are trimmed separately, because a pattern that starts with
+   *  `\n*` takes quadratic time on a long run of newlines. */
+  const TRAILING_ANCHOR_PATTERN = /<!-- umm-actually:.+? -->\s*$/
+  return body.replace(TRAILING_ANCHOR_PATTERN, "").trimEnd()
 }
 
 /** detail carries multi-line context (e.g. the excluded-file list) that

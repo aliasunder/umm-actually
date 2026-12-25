@@ -166,8 +166,9 @@ const urlResponseSchema = z.object({ html_url: z.string() })
 
 /** One page of review threads. `viewerDidAuthor` marks what the token's own
  *  identity wrote. Logins can't: GraphQL spells an App's login without the
- *  `[bot]` suffix that REST and `viewer` give it. The query reads a thread's first
- *  100 comments, the most GitHub returns at once, so later replies don't count. */
+ *  `[bot]` suffix that REST and `viewer` give it. The query reads the comment that
+ *  opened a thread and its newest 100, the most GitHub returns at once, so the
+ *  latest reply is always among them. */
 const REVIEW_THREADS_QUERY = `
 query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -176,27 +177,29 @@ query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
         pageInfo { hasNextPage endCursor }
         nodes {
           isResolved
-          comments(first: 100) {
-            nodes {
-              viewerDidAuthor
-              state
-              author { __typename login }
-              body
-              createdAt
-              path
-              line
-              startLine
-              originalLine
-              originalStartLine
-            }
-          }
+          openingComment: comments(first: 1) { nodes { ...threadComment } }
+          latestComments: comments(last: 100) { nodes { ...threadComment } }
         }
       }
     }
   }
+}
+fragment threadComment on PullRequestReviewComment {
+  id
+  viewerDidAuthor
+  state
+  author { __typename login }
+  body
+  createdAt
+  path
+  line
+  startLine
+  originalLine
+  originalStartLine
 }`
 
 const threadCommentSchema = z.object({
+  id: z.string(),
   viewerDidAuthor: z.boolean(),
   /** `SUBMITTED`, or `PENDING` for a draft. */
   state: z.string(),
@@ -228,7 +231,8 @@ const reviewThreadsResponseSchema = z.object({
         nodes: z.array(
           z.object({
             isResolved: z.boolean(),
-            comments: z.object({ nodes: z.array(threadCommentSchema) }),
+            openingComment: z.object({ nodes: z.array(threadCommentSchema) }),
+            latestComments: z.object({ nodes: z.array(threadCommentSchema) }),
           }),
         ),
       }),
@@ -420,6 +424,11 @@ export const createGithubClient = (
     return { url: parsed.data.html_url }
   }
 
+  /** GitHub returns a draft comment only to the person who wrote it, so a run with
+   *  that person's own token gets their unsent drafts. A draft must not reach the
+   *  model or settle a finding. */
+  const isPosted = ({ state }: ThreadComment): boolean => state === "SUBMITTED"
+
   /** The threads whose first comment this token's identity wrote. Only those
    *  count: anchors drive dedup, and anyone can paste an
    *  `<!-- umm-actually:... -->` marker into a comment — without this check that
@@ -443,14 +452,16 @@ export const createGithubClient = (
       }
       const { pageInfo, nodes: threads } = parsed.data.repository.pullRequest.reviewThreads
 
-      for (const { isResolved, comments } of threads) {
-        // GitHub returns a draft comment only to the person who wrote it, so a run
-        // with that person's own token gets their unsent drafts. A draft must not
-        // reach the model or settle a finding
-        const postedComments = comments.nodes.filter((comment) => comment.state === "SUBMITTED")
-        const [finding, ...replies] = postedComments
+      for (const { isResolved, openingComment, latestComments } of threads) {
+        const [finding] = openingComment.nodes.filter(isPosted)
 
-        if (finding?.viewerDidAuthor) botThreads.push({ finding, replies, isResolved })
+        if (!finding?.viewerDidAuthor) continue
+
+        // A thread of 100 comments or fewer has its opening comment in both lists
+        const replies = latestComments.nodes.filter((comment) => {
+          return isPosted(comment) && comment.id !== finding.id
+        })
+        botThreads.push({ finding, replies, isResolved })
       }
 
       if (!pageInfo.hasNextPage) break

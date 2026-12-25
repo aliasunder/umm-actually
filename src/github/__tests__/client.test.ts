@@ -496,10 +496,18 @@ describe("fetchBotReviewComments", () => {
   const replyFrom = (login: string, body: string) => {
     return threadComment({ author: { __typename: "User", login }, body })
   }
-  const thread = (comments: unknown[], { isResolved = false } = {}) => ({
-    isResolved,
-    comments: { nodes: comments },
-  })
+  /** Splits the comments the way the query does: the first one, and the newest 100. */
+  const thread = (comments: Record<string, unknown>[], { isResolved = false } = {}) => {
+    const identifiedComments = comments.map((comment, index) => ({
+      id: `comment-${index}`,
+      ...comment,
+    }))
+    return {
+      isResolved,
+      openingComment: { nodes: identifiedComments.slice(0, 1) },
+      latestComments: { nodes: identifiedComments.slice(-100) },
+    }
+  }
   const threadsPage = (threads: unknown[], nextCursor: string | null = null) => ({
     data: {
       repository: {
@@ -633,6 +641,29 @@ describe("fetchBotReviewComments", () => {
 
     expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
       { body: "a finding", maintainerReplies: ["a sent reply"] },
+    ])
+  })
+
+  it("keeps the finding and the newest replies of a thread with more than 100 comments", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        threadsPage([
+          thread([
+            botFinding({ body: "a finding" }),
+            replyFrom("maintainer", "Not changing this."),
+            ...Array.from({ length: 99 }, () => replyFrom("outsider", "a comment")),
+            replyFrom("maintainer", "On reflection, this is a bug."),
+          ]),
+        ]),
+      ],
+      permissionResponses: { maintainer: permission("write"), outsider: permission("read") },
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+    expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
+      { body: "a finding", maintainerReplies: ["On reflection, this is a bug."] },
     ])
   })
 
@@ -819,10 +850,13 @@ describe("fetchBotReviewComments", () => {
       "pullRequest(number: $prNumber) {",
       "reviewThreads(first: 100, after: $cursor) {",
       "pageInfo { hasNextPage endCursor }",
-      "nodes { isResolved comments(first: 100) { nodes {",
-      "viewerDidAuthor state author { __typename login } body createdAt",
-      "path line startLine originalLine originalStartLine",
-      "} } } } } } }",
+      "nodes { isResolved",
+      "openingComment: comments(first: 1) { nodes { ...threadComment } }",
+      "latestComments: comments(last: 100) { nodes { ...threadComment } }",
+      "} } } } }",
+      "fragment threadComment on PullRequestReviewComment {",
+      "id viewerDidAuthor state author { __typename login } body createdAt",
+      "path line startLine originalLine originalStartLine }",
     ].join(" ")
     const stub = makeOctokitStub({ graphqlResponses: [threadsPage([])] })
     const { client } = makeClient(stub)
