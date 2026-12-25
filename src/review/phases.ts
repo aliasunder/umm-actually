@@ -69,9 +69,8 @@ Documentation accuracy: if the PR modifies user-facing docs, verify factual
 claims (capabilities, architecture, data flow) match the actual
 implementation — a doc claiming "no external communication" when the system
 has outbound sync is a correctness bug. When unchanged documentation files
-are provided as context (whether because they reference changed code or
-because they are priority documentation), check every factual claim in those
-docs against the current implementation — flag
+are provided as context, check every factual claim in those docs against the
+current implementation — flag
 stale descriptions, outdated architecture references, incorrect parameter
 names, and capability claims that no longer hold.
 
@@ -145,11 +144,9 @@ Comments earn their place with non-obvious domain context; never restate a
 self-documenting name; a long explanatory comment is a signal to simplify
 the code instead. Regex constants get doc comments saying what they match.
 
-Simplicity: simple over clever; working is the floor, not the bar. Each line
-should read on its own without the reader simulating the code. Built-ins
-over manual string surgery: split/slice/index arithmetic on URLs, paths,
-query strings, headers, or dates — check for a stdlib parser (URL.parse,
-URLSearchParams, path.*) and flag the manual version.
+Built-ins over manual string surgery: split/slice/index arithmetic on URLs,
+paths, query strings, headers, or dates — check for a stdlib parser
+(URL.parse, URLSearchParams, path.*) and flag the manual version.
   Wrong: req.originalUrl.split("?")[0] ?? req.originalUrl
   Right: URL.parse(req.originalUrl, "http://localhost")?.pathname ?? req.originalUrl
 Boundary: don't flag genuinely lexical operations or formats with no
@@ -306,8 +303,6 @@ export const CI_WORKFLOW_CHECKS = `For CI/workflow files (.yml), also check:
 - concurrency blocks on deploy workflows.
 - if: conditions reference only context visible at evaluation time —
   step-level env is not; GitHub evaluates if: before the step runs.
-- Step and job names match what the step actually does — an always-skipped
-  "Configure X" step is a description-vs-implementation bug.
 - run: shell logic survives bash -e — a failing "[ test ] && cmd"
   short-circuit aborts the job; use if/then/fi.`
 
