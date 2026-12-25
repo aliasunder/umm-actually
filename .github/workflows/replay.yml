@@ -1,8 +1,8 @@
 name: Replay
 
 # Runs the review engine of the chosen branch over a set of past pull requests
-# and uploads what it would have posted. It posts nothing. CONTRIBUTING.md
-# explains the inputs and how to read the results.
+# and uploads what it would have posted. It posts nothing.
+# scripts/replay/README.md explains the inputs and how to read the results.
 on:
   workflow_dispatch:
     inputs:

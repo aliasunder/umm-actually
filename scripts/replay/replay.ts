@@ -1,5 +1,5 @@
 /** Runs the review engine over past pull requests and compares the results.
- *  CONTRIBUTING.md explains the files it reads and how to read its report. */
+ *  README.md in this folder explains its files and its report. */
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"

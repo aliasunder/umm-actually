@@ -24,7 +24,7 @@ action.yml                 # action metadata — inputs/outputs, runs.using: doc
 Dockerfile                 # multi-stage: build (tsc) → slim runtime
 fixtures/                  # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
-  replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (CONTRIBUTING.md → Replaying past reviews); not part of the action image
+  replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
 src/
   main.ts                  # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
   config.ts                # action inputs → validated ActionConfig
