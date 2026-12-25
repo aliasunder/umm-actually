@@ -465,12 +465,10 @@ and the same first message, so the provider can read them from its cache.
 
 - Never pass `buildSystemPrompt` or `buildUserPrompt` anything that differs
   between phases.
-- A phase's `pass` in `phases.ts` lists the sections of the shared instructions
-  that phase applies. `buildPassMessage` ends a second message with a scope line
-  and a copy of those sections, after the PR metadata and the earlier stages'
-  findings.
-- Because of that copy, a `DIMENSION_*` constant is sent in every call and once
-  more in the call whose pass lists it.
+- A phase's `pass` in `phases.ts` lists the shared sections that phase applies.
+- `buildPassMessage` repeats those sections at the end of a second message.
+- So a `DIMENSION_*` constant is sent in every call, and once more in the call
+  whose pass lists it.
 - `combined` has no pass and sends no second message.
 
 When writing or updating a review instruction, follow this formula — each
