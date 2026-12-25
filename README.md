@@ -144,9 +144,7 @@ To settle a finding, reply on its thread before you push again. The next review 
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
 - **Duplicates:** the checks in step 6 above still run, so a finding close to an earlier one, or titled much like it, can be dropped. That includes a fix that didn't work, which the model is told to report again.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
-- **Seeing what was left out:** at the default log level, the run log lists what the model left out because of a reply, and what step 6 dropped as already posted.
-  - `findings the model says it left out` names the earlier finding and the reply. It is the model's own account, so it can miss one or name one that isn't there.
-  - `positional-tier dedup suppressed finding`, and the same line for the `content` and `title` tiers, names every finding step 6 dropped as already posted.
+- **Seeing what was left out:** the run log has two lines. `findings the model says it left out` is the model's own account, which can miss one or add one. `dedup suppressed finding` names each finding step 6 dropped as already posted.
 
 ## Non-finding filter
 
