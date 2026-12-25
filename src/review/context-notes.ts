@@ -6,8 +6,8 @@ import { conventionsCharacterCap, conventionsRenderInFull, type PromptFile } fro
 export type ContextNotesInput = {
   /** config.priorityDocs, in the spelling the operator configured. */
   priorityDocs: string[]
-  /** The excludePaths handed to readPriorityDocs — paths a higher-priority
-   *  channel already claimed, so the doc was deliberately not re-read. */
+  /** Every path whose full text the prompt carries outside the priority-doc
+   *  section. A priority doc among them was deliberately not re-read. */
   priorityDocsInContext: string[]
   /** What readPriorityDocs returned. */
   priorityDocsRead: PromptFile[]
