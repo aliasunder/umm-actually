@@ -1,6 +1,7 @@
 import type { OpenResponsesResult, PostModelCallPayload } from "@openrouter/agent"
 import { DateTime } from "luxon"
 import type { Logger } from "../logger.js"
+import { filterNonFindings } from "../review/filter-non-findings.js"
 import {
   reviewResponseJsonSchema,
   reviewResponseSchema,
@@ -508,6 +509,20 @@ const attemptFromRejection = ({
   }
 }
 
+/** The fewest characters in the `analysis` of a real review. The prompt asks for
+ *  a line about each changed file, so even one file's line is longer. */
+const MIN_ANALYSIS_CHARACTERS = 20
+
+/** A model can spend its whole output on reasoning and then send a well-formed
+ *  review that says nothing. Accepted, it would report a clean pass over code
+ *  the model gave no account of. */
+const isBlankReview = (review: ReviewResponse): boolean => {
+  // A non-finding, such as one titled "N/A", is dropped before posting, so a
+  // review holding nothing else reports nothing either
+  const { findings: realFindings } = filterNonFindings(review.findings)
+  return realFindings.length === 0 && review.analysis.trim().length < MIN_ANALYSIS_CHARACTERS
+}
+
 /** The attempt a resolved SDK call records: accepted, or failed with the
  *  outcome that names why its text is not a review. */
 const attemptFromResponse = ({
@@ -545,7 +560,7 @@ const attemptFromResponse = ({
   const failedValidation = (outcome: AttemptOutcome, errorSummary: string): SingleAttempt => {
     // The provider stopped the response early, at the output ceiling or a
     // content filter, so the attempt names that stop rather than the cut-off
-    // text it left. A complete review never reaches here, whatever its status
+    // text it left. An accepted review never reaches here, whatever its status
     if (response.status === "incomplete") {
       const reason = response.incompleteDetails?.reason ?? "unknown reason"
       return failedAttempt({
@@ -578,6 +593,13 @@ const attemptFromResponse = ({
       firstIssue
         ? `schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`
         : "response JSON does not match the review schema",
+    )
+  }
+
+  if (isBlankReview(parsedReview.data)) {
+    return failedValidation(
+      "empty_content",
+      "review has no findings and no account of what was checked",
     )
   }
 
