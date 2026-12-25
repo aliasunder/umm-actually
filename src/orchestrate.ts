@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { posix } from "node:path"
+import { DateTime } from "luxon"
 import parseDiff from "parse-diff"
 import type { ActionConfig } from "./config.js"
 import { computeCommentableLines, newFilePath } from "./diff/commentable-lines.js"
@@ -166,20 +167,21 @@ const selectPriorBotComments = (
   comments: ReadonlyArray<DatedBotComment>,
   logger: Logger,
 ): PriorBotComment[] => {
-  // Both of GitHub's APIs write the time in one fixed-width form, so text
-  // order is time order
-  const oldestFirst = comments.toSorted((left, right) => {
-    return left.createdAt.localeCompare(right.createdAt)
+  const commentsOldestFirst = comments.toSorted((left, right) => {
+    return (
+      DateTime.fromISO(left.createdAt).toMillis() - DateTime.fromISO(right.createdAt).toMillis()
+    )
   })
-  const selected = oldestFirst.slice(-PRIOR_COMMENT_CAP)
+  const newestComments = commentsOldestFirst.slice(-PRIOR_COMMENT_CAP)
 
-  if (selected.length < oldestFirst.length) {
+  if (newestComments.length < commentsOldestFirst.length) {
     logger.info("oldest prior bot comments left out of the prompt", {
-      sentCount: selected.length,
-      leftOutCount: oldestFirst.length - selected.length,
+      sentCount: newestComments.length,
+      leftOutCount: commentsOldestFirst.length - newestComments.length,
     })
   }
-  return selected.map(({ body, thread }) => ({ body: stripAnchorComment(body), thread }))
+
+  return newestComments.map(({ body, thread }) => ({ body: stripAnchorComment(body), thread }))
 }
 
 type InlineCommentState = {
@@ -199,16 +201,13 @@ const fetchInlineCommentState = async (
     })
     return {
       anchors: extractAnchors(existingComments),
-      comments: existingComments.map(({ body, createdAt, ...comment }) => ({
-        body,
-        createdAt,
-        thread: {
-          path: comment.path,
-          line: comment.line,
-          isResolved: comment.isResolved,
-          maintainerReplies: comment.maintainerReplies,
-        },
-      })),
+      comments: existingComments.map(
+        ({ body, createdAt, path, line, isResolved, maintainerReplies }) => ({
+          body,
+          createdAt,
+          thread: { path, line, isResolved, maintainerReplies },
+        }),
+      ),
     }
   } catch (fetchError) {
     logger.warn("failed to fetch inline comments — treating their findings as new", {

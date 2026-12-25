@@ -80,11 +80,11 @@ const LEFT_OUT_PATTERN = /\bleft out:.*?(?=\bleft out:|$)/gim
 
 /** The last entry of a one-line analysis would carry the rest of the analysis
  *  into the log. An entry's own text is seldom longer than this. */
-const LEFT_OUT_ENTRY_CHARACTERS = 300
+const LEFT_OUT_ENTRY_CHARACTER_CAP = 300
 
 const findLeftOutEntries = (analysis: string): string[] => {
   return Array.from(analysis.matchAll(LEFT_OUT_PATTERN), ([entry]) => {
-    return entry.slice(0, LEFT_OUT_ENTRY_CHARACTERS).toWellFormed().trim()
+    return entry.slice(0, LEFT_OUT_ENTRY_CHARACTER_CAP).toWellFormed().trim()
   })
 }
 
@@ -110,6 +110,7 @@ const settlePhase = async (
       phase: phase.id,
       analysis: result.review.analysis,
     })
+
     const leftOutEntries = findLeftOutEntries(result.review.analysis)
 
     if (leftOutEntries.length > 0) {
@@ -118,6 +119,7 @@ const settlePhase = async (
         leftOutEntries,
       })
     }
+
     return { phase, status: "completed", result }
   } catch (error) {
     logger.warn("review phase failed", {

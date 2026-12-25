@@ -437,9 +437,9 @@ export const createGithubClient = (
       if (!parsed.success) {
         throw new Error("unexpected review threads response shape")
       }
-      const { pageInfo, nodes } = parsed.data.repository.pullRequest.reviewThreads
+      const { pageInfo, nodes: threads } = parsed.data.repository.pullRequest.reviewThreads
 
-      for (const { isResolved, comments } of nodes) {
+      for (const { isResolved, comments } of threads) {
         // Only the author of a draft sees it, and a personal token is its author.
         // An unsent draft must not reach the model or settle a finding
         const postedComments = comments.nodes.filter((comment) => comment.state === "SUBMITTED")
@@ -458,6 +458,7 @@ export const createGithubClient = (
         })
       }
     }
+
     return botThreads
   }
 
@@ -512,6 +513,7 @@ export const createGithubClient = (
     const isMaintainerReply = ({ author }: ThreadComment): boolean => {
       return author?.__typename === "User" && maintainerLogins.has(author.login)
     }
+
     const maintainerReplyCount = allReplies.filter(isMaintainerReply).length
     logger.info("fetched bot review comments", {
       prNumber,
