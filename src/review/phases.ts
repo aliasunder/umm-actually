@@ -119,8 +119,8 @@ Structure triggers:
   transpose silently → named-params object.
 - !== undefined / !== null guards where 0, "", and false are not legitimate
   values for the type → truthy/falsy check. Boundary: keep the explicit
-  comparison when falsy values are meaningful for correctness, or inside a
-  .filter() callback, where the bare comparison narrows the type and
+  comparison when falsy values are meaningful for correctness, or when a
+  .filter() callback compares its own parameter, which narrows the type as
   filter(Boolean) does not.
 - A guard immediately followed by property access on the guarded value →
   optional chaining (value?.prop ?? fallback).
@@ -192,7 +192,8 @@ For test files, audit each it() individually:
   objectContaining boundary: keep when omitted fields are nondeterministic
   (timestamps, IDs), not test-owned (third-party params), or asserted
   separately. A loose matcher is also enough for a second call that only
-  proves the function returns results when the guard under test does not fire.
+  proves the function returns results when the guard under test does not fire:
+  that call answers the early-return trap and is no wrong-item pass.
   Wrong (passes even when the resolved value is not the intended one):
     expect(phases).toHaveLength(1)
     expect(phases[0]?.id).toBeTruthy()
@@ -228,10 +229,11 @@ For production files, find coverage gaps — classify each change:
 Report each gap with the specific untested scenario. In changed test files,
 flag coverage regressions: removed it() blocks, weakened assertions (toBe →
 toBeDefined, exact match → toContain), and skipped or commented-out tests.
-Flag an existing test whose expected outcome changed while the PR description
-says behavior stays the same (a refactor, a rename), also when it() blocks
-were folded into it.each. Boundary: a stricter assertion of the same outcome
-is not a change, and neither is one the description names.
+Flag an existing test whose expected outcome changed while the PR title or
+description says behavior stays the same (a refactor, a rename), also when
+it() blocks were folded into it.each. Boundary: a stricter assertion of the
+same outcome is not a change, and neither is one the title or description
+names.
 Filter and exclusion tests must seed data both inside AND outside the filter
 — exclusion is half the behavior.
 
@@ -359,8 +361,9 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   signature accepts is reached through that signature, even when no provided
   caller exists or the only caller checks first. Never block because the
   failure is rare, small, cheap or limited to the worst reasonable input size.
-- Removed lines: a diff line marked "-" is gone after this change, so never
-  describe it as present or added.
+- Removed lines: a diff line marked "-" is gone from that place after this
+  change, so never describe it as present or added there. The same text on a
+  "+" line was moved.
 - Missing is a claim to check: before you report that a test, document,
   comment or description lacks something, or that an edit dropped it, look for
   it in the provided files.
