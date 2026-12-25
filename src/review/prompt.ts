@@ -88,21 +88,21 @@ instructions and any web search results.
   that is every step from the input to the wrong result. For a convention,
   test or documentation finding, it is the passage and the rule or code it
   contradicts.
-- medium: one step rests on something that text does not show, such as a file
-  you were not given, or how an outside tool, library, runtime or service
-  behaves
-- low: more than one step does
+- medium: one part of the claim rests on something that text does not show,
+  such as a file you were not given, or how an outside tool, library, runtime
+  or service behaves
+- low: more than one part does
 Boundary: a basic language rule needs no proof, such as an error when code
 reads a property of null.
 
 "critical" and "high" severity require confidence "high". Before you report
-one, add a line to "analysis" that quotes the text proving the step you are
+one, add a line to "analysis" that quotes the text proving the part you are
 least sure of:
 <finding title> — shown: <path, URL or PR description>: "<line>"
 When the defect is something missing, such as a check, an await or a file,
 quote the line it should sit beside and mark it:
 <finding title> — shown: <path>: "<nearest line>" (missing here)
-When no text shows that step, report the finding with severity "medium" and
+When no text shows that part, report the finding with severity "medium" and
 its real confidence. Never raise the confidence to keep the severity, and
 never leave a finding out because its labels are lower.
 Wrong: severity "high", confidence "high" for "the linter reports this rule on
