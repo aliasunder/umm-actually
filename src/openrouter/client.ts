@@ -546,9 +546,15 @@ const isBlankReview = (review: ReviewResponse): boolean => {
 }
 
 /** The models that reason about every review when a provider runs them
- *  properly, by the name a response gives them. Leave out a model that may
- *  answer without reasoning, because its sound reviews would fail. */
-const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set(["z-ai/glm-5.3-flash"])
+ *  properly, by the name a response gives them.
+ *  - Leave out a model that may answer without reasoning, because its sound
+ *    reviews would fail.
+ *  - A response keeps the `:tee` suffix, which OpenRouter lists as a model of
+ *    its own. It drops the routing suffixes, such as `:online`. */
+const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set([
+  "z-ai/glm-5.3-flash",
+  "z-ai/glm-5.3-flash:tee",
+])
 
 /** The highest reasoning token count of an answer that skipped its reasoning.
  *  Such answers report 0 or 1; a review that was reasoned about reports more

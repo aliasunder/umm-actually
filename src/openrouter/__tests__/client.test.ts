@@ -926,25 +926,29 @@ describe("requestReview", () => {
     expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["no_reasoning", "accepted"])
   })
 
-  it("rejects a review without reasoning when GLM 5.3 Flash answers for a router model", async () => {
-    const stub = makeClientStubs({
-      modelResults: [
-        { value: toModelCallResult(makeReasoningCountPayload({ reasoningTokens: 0 })) },
-        { value: acceptedResult },
-      ],
-    })
-    const { client, logger } = makeClient(stub)
+  it.each([
+    { requestedModel: "openrouter/auto", routedModel: "z-ai/glm-5.3-flash" },
+    { requestedModel: "z-ai/glm-5.3-flash:tee", routedModel: "z-ai/glm-5.3-flash:tee" },
+  ])(
+    "rejects a review without reasoning that $routedModel wrote for a request to $requestedModel",
+    async ({ requestedModel, routedModel }) => {
+      const unreasonedPayload = makeReasoningCountPayload({
+        reasoningTokens: 0,
+        model: routedModel,
+      })
+      const stub = makeClientStubs({
+        modelResults: [{ value: toModelCallResult(unreasonedPayload) }, { value: acceptedResult }],
+      })
+      const { client, logger } = makeClient(stub)
 
-    const result = await client.requestReview(
-      { ...requestParams, model: "openrouter/auto" },
-      logger,
-    )
+      const result = await client.requestReview({ ...requestParams, model: requestedModel }, logger)
 
-    expect(result.attempts.map(({ model, outcome }) => ({ model, outcome }))).toEqual([
-      { model: "openrouter/auto", outcome: "no_reasoning" },
-      { model: "openrouter/auto", outcome: "accepted" },
-    ])
-  })
+      expect(result.attempts.map(({ model, outcome }) => ({ model, outcome }))).toEqual([
+        { model: requestedModel, outcome: "no_reasoning" },
+        { model: requestedModel, outcome: "accepted" },
+      ])
+    },
+  )
 
   it.each([
     {
