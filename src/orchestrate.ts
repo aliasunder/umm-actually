@@ -206,6 +206,8 @@ const fetchInlineCommentState = async (
         ({ body, createdAt, path, line, isResolved, maintainerReplies }) => ({
           body,
           createdAt,
+          // originalLine stays out, because an old line number would point the model
+          // at other code
           thread: { path, line, isResolved, maintainerReplies },
         }),
       ),

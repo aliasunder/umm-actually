@@ -497,10 +497,11 @@ element is here because its absence measurably cost findings in live runs:
 - **Single-call constraint.** Every check must be resolvable by reasoning
   over the prompt-provided files — no instruction may assume tools, test
   runs, grep, or repository access beyond the prompt context.
-- **Drift-guard the load-bearing rules.** Each rule that matters gets a
-  targeted fragment assertion in `src/review/__tests__/phases.test.ts`
-  (test-owned strings, whitespace-normalized) so accidental removal fails
-  the suite.
+- **Drift-guard the load-bearing rules.** Each rule that matters gets an
+  assertion in the test file of the module that holds it, `phases.test.ts` or
+  `prompt.test.ts` in `src/review/__tests__/` (test-owned strings), so
+  accidental removal fails the suite. In `phases.test.ts` that is a targeted,
+  whitespace-normalized fragment.
 - **Validate live with a planted finding.** Before trusting a new check,
   plant a violation it should catch on a PR (the Self Review workflow,
   `.github/workflows/self_review.yml`, reviews each PR with the action built

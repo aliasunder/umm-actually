@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import type { ExistingReviewComment } from "../github/client.js"
 import type { PrContext } from "../github/event.js"
 import {
   FINDING_CATEGORIES,
@@ -22,14 +23,7 @@ export type PriorBotComment = {
   body: string
   /** Null for a finding posted as an issue comment, which opens no thread and
    *  names its place in the body. */
-  thread: {
-    path: string
-    /** Null when GitHub can't place the thread on the latest diff, since its old
-     *  line number would point at other code. */
-    line: number | null
-    isResolved: boolean
-    maintainerReplies: string[]
-  } | null
+  thread: Pick<ExistingReviewComment, "path" | "line" | "isResolved" | "maintainerReplies"> | null
 }
 
 /** ~4 chars per token — the standard rough heuristic; we only need order-of-magnitude. */
