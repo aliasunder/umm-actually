@@ -157,32 +157,49 @@ describe("selectFindings", () => {
     })
   })
 
-  it("sorts by severity descending, then file, then line", () => {
+  it("sorts by severity descending, then file, then line when confidence matches", () => {
     const lowEarly = makeFinding({ severity: "low", file: "a.ts", line: 1 })
     const criticalLate = makeFinding({
       severity: "critical",
       file: "z.ts",
       line: 900,
     })
-    const mediumOtherFile = makeFinding({
+    const mediumFirstFile = makeFinding({
+      severity: "medium",
+      file: "a.ts",
+      line: 90,
+    })
+    const mediumSecondFileEarly = makeFinding({
       severity: "medium",
       file: "b.ts",
       line: 5,
     })
-    const mediumSameFileLater = makeFinding({
+    const mediumSecondFileLate = makeFinding({
       severity: "medium",
       file: "b.ts",
       line: 50,
     })
 
     const result = selectFindings({
-      findings: [lowEarly, mediumSameFileLater, criticalLate, mediumOtherFile],
+      findings: [
+        lowEarly,
+        mediumSecondFileLate,
+        criticalLate,
+        mediumSecondFileEarly,
+        mediumFirstFile,
+      ],
       severityThreshold: "low",
       maxFindings: undefined,
     })
 
     expect(result).toEqual({
-      selected: [criticalLate, mediumOtherFile, mediumSameFileLater, lowEarly],
+      selected: [
+        criticalLate,
+        mediumFirstFile,
+        mediumSecondFileEarly,
+        mediumSecondFileLate,
+        lowEarly,
+      ],
       droppedBelowThreshold: 0,
       droppedAsOverlapping: 0,
       droppedByCap: [],
