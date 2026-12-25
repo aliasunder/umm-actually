@@ -451,7 +451,8 @@ files. Prefer SDK-provided types over redefining shapes.
 The bot's instructions live in `src/review/phases.ts` (the `DIMENSION_*`
 prompt constants, the reporting rules, the pass-scope text, and the phase
 groups each value of the `phases` input dispatches) and `src/review/prompt.ts`
-(identity/scope, proof-of-work, severity rubric, output discipline).
+(identity/scope, proof-of-work, severity rubric, output discipline, and the
+rule for earlier findings, which only a re-review sends).
 
 **Phase/stage mechanics:** a phase is one model call covering a set of
 review dimensions. A stage groups the phases that run concurrently. Its first
