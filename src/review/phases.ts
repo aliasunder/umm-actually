@@ -366,11 +366,10 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   caller exists or the only caller checks first. Never block because the
   failure is rare, small, cheap or limited to the worst reasonable input size.
 - Removed lines: a diff line marked "-" is gone from that place after this
-  change, so never describe it as present or added there. The same text on a
-  "+" line may have moved.
-- Missing is a claim to check: before you report that a test, document,
-  comment or description lacks something, or that an edit dropped it, look for
-  it in the provided files.
+  change, so never describe it as present or added there.
+- Missing is a claim to check: before you report that a case has no test, that
+  a document, comment or description lacks something, or that an edit dropped
+  it, look for it in the provided files.
   For a test, that is an assertion about the same case, in any provided test
   file, that would fail if that case broke. A test that only runs the same
   code does not count.
