@@ -269,8 +269,8 @@ files. Prefer SDK-provided types over redefining shapes.
   produce deterministic results, assert the entire return value or call
   params, not individual fields. For a large deterministic string (a prompt,
   rendered output), assert the full section or constant in one `toContain`,
-  never several phrase fragments. The per-rule drift guards in
-  `phases.test.ts` are an exception.
+  never several phrase fragments. Some per-rule drift guards in
+  `phases.test.ts` are an exception; "Review instruction authoring" says which.
 - Under the two-bar rule, a test must (1) fail when the behavior breaks and
   (2) pass only because the intended behavior occurred. Five traps break
   bar 2: **silent no-op** (assert the trigger happened, not just that state
@@ -448,12 +448,14 @@ files. Prefer SDK-provided types over redefining shapes.
 
 ## Review instruction authoring
 
-The bot's instructions live in `src/review/phases.ts` (the `DIMENSION_*`
-prompt constants, the CI/workflow checks, the reporting rules, the pass-scope
-text, and the phase groups each value of the `phases` input dispatches) and
-`src/review/prompt.ts` (identity/scope, proof-of-work, severity rubric, response
-envelope, output discipline, line and file anchoring, and the rule for earlier
-findings, which only a re-review sends).
+The bot's instructions live in two files:
+
+- `src/review/phases.ts`: the `DIMENSION_*` prompt constants, the CI/workflow
+  checks, the reporting rules, the pass-scope text, and the phase groups each
+  value of the `phases` input dispatches
+- `src/review/prompt.ts`: identity/scope, proof-of-work, severity rubric,
+  response envelope, output discipline, line and file anchoring, and the rule
+  for earlier findings, which only a re-review sends
 
 **Phase/stage mechanics:** a phase is one model call covering a set of
 review dimensions. A stage groups the phases that run concurrently. Its first
@@ -504,10 +506,9 @@ element is here because its absence measurably cost findings in live runs:
 - **Drift-guard the load-bearing rules.** Each rule that matters gets an
   assertion in the test file of the module that holds it, `phases.test.ts` or
   `prompt.test.ts` in `src/review/__tests__/` (test-owned strings), so
-  accidental removal fails the suite. In `phases.test.ts` that is a targeted,
-  whitespace-normalized fragment; assert a new or changed rule whole when it can
-  leave a finding out. The rule for earlier findings is asserted whole in
-  `prompt.test.ts`.
+  accidental removal fails the suite. Assert a new or changed rule whole when it
+  can leave a finding out. For any other rule in `phases.test.ts`, a targeted,
+  whitespace-normalized fragment is enough.
 - **Validate live with a planted finding.** Before trusting a new check,
   plant a violation it should catch on a PR (the Self Review workflow,
   `.github/workflows/self_review.yml`, reviews each PR with the action built
