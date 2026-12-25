@@ -152,7 +152,7 @@ describe("DIMENSION_CODE_QUALITY", () => {
 
   it("exempts the comparison that narrows a .filter() callback from the truthy-check trigger", () => {
     expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
-      "Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or inside a .filter() callback, where the bare comparison narrows the type and filter(Boolean) does not.",
+      "Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or when a .filter() callback compares its own parameter, which narrows the type as filter(Boolean) does not.",
     )
   })
 
@@ -192,13 +192,13 @@ describe("DIMENSION_TEST_QUALITY", () => {
 
   it("accepts a loose matcher on the second call that proves a guard caused an empty result", () => {
     expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
-      "A loose matcher is also enough for a second call that only proves the function returns results when the guard under test does not fire.",
+      "A loose matcher is also enough for a second call that only proves the function returns results when the guard under test does not fire: that call answers the early-return trap and is no wrong-item pass.",
     )
   })
 
-  it("flags an expected outcome that changed under a description of unchanged behavior", () => {
+  it("flags an expected outcome that changed under a title or description of unchanged behavior", () => {
     expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
-      "Flag an existing test whose expected outcome changed while the PR description says behavior stays the same (a refactor, a rename), also when it() blocks were folded into it.each. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the description names.",
+      "Flag an existing test whose expected outcome changed while the PR title or description says behavior stays the same (a refactor, a rename), also when it() blocks were folded into it.each. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the title or description names.",
     )
   })
 
@@ -306,9 +306,9 @@ describe("REPORTING_RULES", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
   })
 
-  it("says a removed diff line is gone after the change", () => {
+  it("tells a removed diff line from a moved one", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
-      '- Removed lines: a diff line marked "-" is gone after this change, so never describe it as present or added.',
+      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there. The same text on a "+" line was moved.',
     )
   })
 
