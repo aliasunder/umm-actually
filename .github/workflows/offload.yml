@@ -1,0 +1,27 @@
+name: Offload archives
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - name: Offload the archives the last commit added
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          git diff --name-only "$BEFORE_SHA" HEAD -- archives > added.txt
+          node dist/archives/offload.js --files added.txt
