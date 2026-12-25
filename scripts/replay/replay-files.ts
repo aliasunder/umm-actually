@@ -72,7 +72,7 @@ const caseFileSchema = z.strictObject({
 
 export type CaseFile = z.infer<typeof caseFileSchema>
 
-export const CLAIM_LABELS = ["valid", "rebutted", "other"] as const
+const CLAIM_LABELS = ["valid", "rebutted", "other"] as const
 export type ClaimLabel = (typeof CLAIM_LABELS)[number]
 
 const claimSchema = z.strictObject({
@@ -81,9 +81,6 @@ const claimSchema = z.strictObject({
   label: z.enum(CLAIM_LABELS),
   title: z.string().min(1),
   description: z.string(),
-  category: z.enum(FINDING_CATEGORIES),
-  severity: z.enum(FINDING_SEVERITIES),
-  confidence: z.enum(FINDING_CONFIDENCES),
   /** Configurations whose replay contributed the claim; empty for a claim from
    *  the original review. */
   foundIn: z.array(folderSafeName),
@@ -146,8 +143,6 @@ const replayOutcomeSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("skipped"), reason: z.string() }),
   z.strictObject({ status: z.literal("failed"), error: z.string() }),
 ])
-
-export type ReplayOutcome = z.infer<typeof replayOutcomeSchema>
 
 const caseResultSchema = z.strictObject({
   configuration: folderSafeName,

@@ -15,6 +15,7 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
+    "replay": "tsc && node dist/scripts/replay/replay.js",
     "prepare": "husky"
   },
   "lint-staged": {

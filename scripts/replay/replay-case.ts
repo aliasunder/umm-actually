@@ -19,20 +19,16 @@ const runFile = promisify(execFile)
 /** Room for the largest diff of a case set; Node's 1 MiB default is too small. */
 const MAX_GIT_OUTPUT_BYTES = 256 * 1024 * 1024
 
-/** Settings that keep the user's own git configuration out of the replay. */
-const GIT_SETTINGS = [
-  "core.hooksPath=/dev/null",
-  "core.autocrlf=false",
-  "core.quotePath=true",
+/** Runs git without the user's or the system's configuration, which could
+ *  change the diff the engine reads. Git reads its attributes file from a
+ *  default place, so that one is switched off by name. */
+const ISOLATED_GIT_COMMAND = [
+  "GIT_CONFIG_GLOBAL=/dev/null",
+  "GIT_CONFIG_NOSYSTEM=1",
+  "git",
+  "-c",
   "core.attributesFile=/dev/null",
-  "diff.context=3",
-  "diff.interHunkContext=0",
-  "diff.srcPrefix=a/",
-  "diff.dstPrefix=b/",
-  "diff.noprefix=false",
-  "diff.mnemonicPrefix=false",
-  "diff.renames=true",
-].flatMap((setting) => ["-c", setting])
+]
 
 /** Checks the reviewed commit out into `workspaceRoot` and returns the pull
  *  request's diff. Reads a public repository without credentials. */
@@ -45,14 +41,14 @@ const checkOutCase = async ({
 }): Promise<string> => {
   const { repositoryUrl, headSha, baseSha } = reviewCase
   const runGit = async (...gitArguments: string[]): Promise<string> => {
+    // The folder is named outright, because git exports GIT_DIR to hooks and
+    // `rebase --exec` in a linked worktree, and the checkout would then move
+    // that HEAD
+    const folderOptions = ["-C", workspaceRoot, "--git-dir=.git", "--work-tree=."]
     const { stdout } = await runFile(
-      "git",
-      // Named outright, because git exports GIT_DIR to hooks and `rebase --exec`
-      // in a linked worktree, and the checkout would then move that HEAD
-      ["-C", workspaceRoot, "--git-dir=.git", "--work-tree=.", ...GIT_SETTINGS, ...gitArguments],
-      {
-        maxBuffer: MAX_GIT_OUTPUT_BYTES,
-      },
+      "env",
+      [...ISOLATED_GIT_COMMAND, ...folderOptions, ...gitArguments],
+      { maxBuffer: MAX_GIT_OUTPUT_BYTES },
     )
     return stdout
   }

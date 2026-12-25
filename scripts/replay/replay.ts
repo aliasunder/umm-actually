@@ -58,7 +58,7 @@ const readSavedRun = (folder: string): ReplayRun => {
 const readCostLimit = (value: string | undefined): number => {
   const maxCostUsd = Number(value)
 
-  if (!value || !Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
+  if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
     throw new Error("--max-cost-usd must be a positive number of dollars")
   }
   return maxCostUsd
@@ -137,14 +137,15 @@ const runReplay = async (): Promise<void> => {
 
   const comparison = renderComparison({ runs: [...savedRuns, ...runs], claims })
   writeFileSync(join(outputFolder, "comparison.md"), `${comparison}\n`)
-  process.stdout.write(`\n${comparison}\n`)
+  // Awaited, because the exit below would cut off what a slow pipe has not read
+  await new Promise((resolve) => process.stdout.write(`\n${comparison}\n`, resolve))
 
   const failedCount = runs
     .flatMap((run) => run.results)
     .filter((result) => result.outcome.status === "failed").length
 
   if (failedCount > 0 || notStartedCount > 0) {
-    process.stderr.write(`\n${failedCount} case(s) failed, ${notStartedCount} not started\n`)
+    process.stderr.write(`\n${failedCount} review(s) failed, ${notStartedCount} not started\n`)
     process.exitCode = 1
   }
 }

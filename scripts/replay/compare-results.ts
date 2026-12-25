@@ -167,7 +167,7 @@ const pairRuns = (judgedRuns: readonly JudgedRun[]): { before: JudgedRun; after:
   })
 }
 
-export type LabelComparison = {
+type LabelComparison = {
   before: string
   after: string
   label: ClaimLabel

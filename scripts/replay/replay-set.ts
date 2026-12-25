@@ -64,7 +64,8 @@ const sumRecordedCost = (attempts: CaseResult["attempts"]): number => {
 
 export type ReplaySetResult = {
   runs: ReplayRun[]
-  /** Cases left when the recorded cost reached the limit. */
+  /** Reviews left when the recorded cost reached the limit: one per case and
+   *  configuration. */
   notStartedCount: number
 }
 
@@ -115,34 +116,40 @@ export const replaySet = async (
       results,
     }
   })
-  const plannedOrigins = plannedRuns.flatMap(({ configuration, inputs }) => {
-    return caseFile.cases.map((reviewCase) => ({
-      configuration,
-      inputs,
-      engineTree,
-      caseId: reviewCase.id,
-      caseHash: hashCase(reviewCase),
-    }))
+  // Each review carries the origin its saved result will state, so what is
+  // checked before the first model call is what gets saved
+  const plannedReviews = caseFile.cases.flatMap((reviewCase) => {
+    const caseHash = hashCase(reviewCase)
+    return plannedRuns.map((plannedRun) => {
+      const { configuration, inputs } = plannedRun
+      return {
+        reviewCase,
+        plannedRun,
+        origin: {
+          configuration,
+          inputs,
+          engineCommit,
+          engineTree,
+          caseId: reviewCase.id,
+          caseHash,
+        },
+      }
+    })
   })
-  assertComparable([...savedResults, ...plannedOrigins])
+  assertComparable([...savedResults, ...plannedReviews.map(({ origin }) => origin)])
 
-  mkdirSync(outputFolder, { recursive: true })
   // Not recursive, so an existing folder fails here: it holds a paid run, and a
   // second run into it would leave results of both that read back as one run
   for (const { folder } of plannedRuns) mkdirSync(folder)
 
-  const plannedCases = caseFile.cases.flatMap((reviewCase) => {
-    return plannedRuns.map((plannedRun) => ({ reviewCase, plannedRun }))
-  })
-
   // Shared by the workers below: one queue, one running total
-  const caseQueue = plannedCases.values()
+  const reviewQueue = plannedReviews.values()
   const startedCaseIds = new Set<string>()
   let recordedCostUsd = 0
   let notStartedCount = 0
 
-  const runQueuedCases = async (): Promise<void> => {
-    for (const { reviewCase, plannedRun } of caseQueue) {
+  const runQueuedReviews = async (): Promise<void> => {
+    for (const { reviewCase, plannedRun, origin } of reviewQueue) {
       // A case that has started finishes its other configurations, so every saved
       // case can be compared
       if (recordedCostUsd >= maxCostUsd && !startedCaseIds.has(reviewCase.id)) {
@@ -151,7 +158,7 @@ export const replaySet = async (
       }
       startedCaseIds.add(reviewCase.id)
 
-      const { configuration, inputs, config, folder, results } = plannedRun
+      const { configuration, config, folder, results } = plannedRun
       const caseLogger = logger.child({ configuration, case: reviewCase.id })
       const runCaseSafely = async (): Promise<ReplayedCase> => {
         try {
@@ -167,15 +174,7 @@ export const replaySet = async (
           }
         }
       }
-      const result: CaseResult = {
-        configuration,
-        inputs,
-        engineCommit,
-        engineTree,
-        caseId: reviewCase.id,
-        caseHash: hashCase(reviewCase),
-        ...(await runCaseSafely()),
-      }
+      const result: CaseResult = { ...origin, ...(await runCaseSafely()) }
 
       results.push(result)
       recordedCostUsd += sumRecordedCost(result.attempts)
@@ -187,10 +186,10 @@ export const replaySet = async (
       })
     }
   }
-  await Promise.all(Array.from({ length: CONCURRENT_CASES }, runQueuedCases))
+  await Promise.all(Array.from({ length: CONCURRENT_CASES }, runQueuedReviews))
 
   if (notStartedCount > 0) {
-    logger.warn("cost limit reached; remaining cases not started", {
+    logger.warn("cost limit reached; remaining reviews not started", {
       maxCostUsd,
       recordedCostUsd,
       notStartedCount,

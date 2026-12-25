@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -88,6 +89,7 @@ describe("replaySet", () => {
       runCase: async () => makeReplayedCase(0.5),
     })
     const saved = readCaseResult(join(outputFolder, "main-run-1/case-01.json"))
+    const [reviewCase] = makeCaseFile(["case-01"]).cases
 
     expect(saved).toEqual({
       configuration: "main",
@@ -95,10 +97,9 @@ describe("replaySet", () => {
       engineCommit: "abc",
       engineTree: "tree",
       caseId: "case-01",
-      caseHash: saved.caseHash,
+      caseHash: createHash("sha256").update(JSON.stringify(reviewCase)).digest("hex"),
       ...makeReplayedCase(0.5),
     })
-    expect(saved.caseHash).toMatch(/^[0-9a-f]{64}$/)
     expect(runs).toEqual([{ configuration: "main", results: [saved] }])
   })
 
@@ -196,7 +197,8 @@ describe("replaySet", () => {
     } satisfies Parameters<typeof runSet>[0]
     await runSet(params)
 
-    await expect(runSet(params)).rejects.toThrow(
+    await expect(runSet(params)).rejects.toHaveProperty(
+      "message",
       `EEXIST: file already exists, mkdir '${join(outputFolder, "main-run-1")}'`,
     )
     expect(started).toEqual(["case-01"])

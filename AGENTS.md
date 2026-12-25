@@ -44,9 +44,8 @@ Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
 action, `scripts/replay/replay.ts` for the replay command). Only the entry
 points construct SDK clients and touch real `process.env`, except that
 `logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
-module importing an I/O module is a
-backwards dependency and a bug — enforced by a
-`@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
+module importing an I/O module is a backwards dependency and a bug — enforced
+by a `@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
 (type-only imports are allowed; they're erased at compile time). Tests are
 the outermost layer, so only tests import from a `__tests__/` folder.
 
@@ -496,6 +495,8 @@ element is here because its absence measurably cost findings in live runs:
   `.github/workflows/self_review.yml`, reviews each PR with the action built
   from that branch, so the PR's own instructions review it), verify the
   catch, then revert the plant.
+- **Replay past reviews.** To see what a changed instruction does to findings on
+  past pull requests, follow `scripts/replay/README.md`.
 
 ## CI conventions
 

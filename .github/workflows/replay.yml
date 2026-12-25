@@ -37,9 +37,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build
-        run: npm run build
-
       # The case file holds pull request text, so it lives in a secret instead
       # of the repository, compressed to fit the 48 KB secret limit
       - name: Write the replay files
@@ -62,7 +59,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY }}
           MAX_COST_USD: ${{ inputs.max_cost_usd }}
         run: |
-          node dist/scripts/replay/replay.js \
+          npm run replay -- \
             --cases "$RUNNER_TEMP/cases.json" \
             --configurations "$RUNNER_TEMP/configurations.json" \
             --max-cost-usd "$MAX_COST_USD" \
