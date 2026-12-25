@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
-import { readCaseFile, readConfigurations } from "../replay-files.js"
+import { readCaseFile, readConfigurations, readSavedRun, type CaseResult } from "../replay-files.js"
 
 const writeTextFile = (text: string): string => {
   const folder = mkdtempSync(join(tmpdir(), "umm-actually-replay-files-"))
@@ -71,6 +71,47 @@ describe("readConfigurations", () => {
 
     expect(() => readConfigurations(path)).toThrow(
       new Error(`${path} is not in the expected format:\n${problem}`),
+    )
+  })
+})
+
+describe("readSavedRun", () => {
+  const makeResult = (configuration: string, caseId: string): CaseResult => ({
+    configuration,
+    inputs: { model: "vendor/model", phases: "combined" },
+    engineCommit: "abc",
+    engineTree: "tree",
+    caseId,
+    caseHash: "hash",
+    outcome: { status: "reviewed" },
+    findings: [],
+    unidentifiedCommentCount: 0,
+    attempts: [],
+    durationMs: 1,
+  })
+  const saveResults = (results: CaseResult[]): string => {
+    const folder = mkdtempSync(join(tmpdir(), "umm-actually-saved-run-"))
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }))
+    results.forEach((result, index) => {
+      writeFileSync(join(folder, `${index}.json`), JSON.stringify(result))
+    })
+    return folder
+  }
+
+  it("reads the results of one run", () => {
+    const results = [makeResult("main", "case-01"), makeResult("main", "case-02")]
+
+    expect(readSavedRun(saveResults(results))).toEqual({ configuration: "main", results })
+  })
+
+  it.each([
+    { label: "two runs", results: [makeResult("main", "case-01"), makeResult("other", "case-01")] },
+    { label: "no result", results: [] },
+  ])("refuses a folder holding $label", ({ results }) => {
+    const folder = saveResults(results)
+
+    expect(() => readSavedRun(folder)).toThrow(
+      new Error(`${folder} must hold the results of exactly one run`),
     )
   })
 })

@@ -1,7 +1,7 @@
 /** Runs the review engine over past pull requests and compares the results.
  *  README.md in this folder explains its files and its report. */
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { OpenRouter as OpenRouterAgent } from "@openrouter/agent"
@@ -9,9 +9,9 @@ import envVar from "env-var"
 import { createLogger, describeError } from "../../src/logger.js"
 import { createOpenRouterClient } from "../../src/openrouter/client.js"
 import { createPromptedGenerateFindings } from "../../src/orchestrate.js"
-import { renderComparison, type ReplayRun } from "./compare-results.js"
+import { renderComparison } from "./compare-results.js"
 import { replayCase, type CreateGenerateFindings } from "./replay-case.js"
-import { readCaseFile, readCaseResult, readClaims, readConfigurations } from "./replay-files.js"
+import { readCaseFile, readClaims, readConfigurations, readSavedRun } from "./replay-files.js"
 import { replaySet, type ReplaySetResult } from "./replay-set.js"
 
 const logger = createLogger("replay")
@@ -38,21 +38,6 @@ const createGenerateFindings: CreateGenerateFindings = (
     },
     caseLogger,
   )
-}
-
-const readSavedRun = (folder: string): ReplayRun => {
-  const results = readdirSync(folder)
-    .filter((fileName) => fileName.endsWith(".json"))
-    .toSorted()
-    .map((fileName) => readCaseResult(join(folder, fileName)))
-  const [configuration, ...otherConfigurations] = new Set(
-    results.map((result) => result.configuration),
-  )
-
-  if (!configuration || otherConfigurations.length > 0) {
-    throw new Error(`${folder} must hold the results of exactly one run`)
-  }
-  return { configuration, results }
 }
 
 const readCostLimit = (value: string | undefined): number => {

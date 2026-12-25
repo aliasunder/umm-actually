@@ -105,6 +105,7 @@ const makeAttempt = (overrides: Partial<ModelAttempt> = {}): ModelAttempt => ({
   model: "vendor/model",
   outcome: "accepted",
   promptTokens: 100,
+  cachedPromptTokens: 0,
   completionTokens: 10,
   costUsd: 0.01,
   durationMs: 5,

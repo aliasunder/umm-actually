@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { z } from "zod"
 import { describeError } from "../../src/logger.js"
+import type { ReplayRun } from "./compare-results.js"
 import {
   FINDING_CATEGORIES,
   FINDING_CONFIDENCES,
@@ -190,3 +192,20 @@ export const readConfigurations = (path: string): Configuration[] => {
 }
 
 export const readCaseResult = (path: string): CaseResult => readJsonFile(path, caseResultSchema)
+
+/** The results one run saved in its folder. Refuses a folder holding several
+ *  runs, which would read back as one. */
+export const readSavedRun = (folder: string): ReplayRun => {
+  const results = readdirSync(folder)
+    .filter((fileName) => fileName.endsWith(".json"))
+    .toSorted()
+    .map((fileName) => readCaseResult(join(folder, fileName)))
+  const [configuration, ...otherConfigurations] = new Set(
+    results.map((result) => result.configuration),
+  )
+
+  if (!configuration || otherConfigurations.length > 0) {
+    throw new Error(`${folder} must hold the results of exactly one run`)
+  }
+  return { configuration, results }
+}

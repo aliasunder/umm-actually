@@ -70,9 +70,9 @@ export type ReplaySetResult = {
 }
 
 /** Replays every case under every configuration and saves each result as its
- *  case ends, in its own file, so a stopped run keeps everything it paid for.
- *  All configurations of a case run before the next case, so the results of a
- *  stopped run still pair up. */
+ *  review ends, in its own file, so a stopped run keeps every finished review.
+ *  All configurations of a case run before the next case. At the cost limit a
+ *  case that has started still runs all of them, so its results pair up. */
 export const replaySet = async (
   {
     caseFile,
