@@ -123,7 +123,8 @@ jobs:
           # How the review dimensions are dispatched: combined (one model
           # call carrying every dimension) | parallel (three focused calls
           # that overlap — deeper reads, roughly triple the prompt tokens,
-          # the repeated part cheaper where the provider caches prompts) |
+          # the repeated part cheaper where the provider caches prompts
+          # automatically) |
           # sequential (the same three calls in order, each seeing the
           # earlier findings). Empty = combined
           phases: ${{ vars.UMM_PHASES }}

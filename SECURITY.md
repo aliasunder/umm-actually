@@ -26,10 +26,10 @@ and your chosen provider's data retention terms.
 
 PR content (diffs, file contents, titles, descriptions) is untrusted input to
 the LLM — prompt injection by a malicious PR is part of the threat model. The
-action's blast radius is deliberately narrow: its only write operation is
-submitting a PR review (comments), it executes no code from the PR, and the
-recommended token is a GitHub App installation token scoped to
-`pull-requests: write` + `contents: read`. A successful injection can produce
+action's blast radius is deliberately narrow: it writes only the PR review, PR
+comments and, when the token allows it, its own check run. It executes no code
+from the PR, and the recommended token is a GitHub App installation token scoped
+to `pull-requests: write` + `contents: read`. A successful injection can produce
 misleading review comments, not repository changes.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
@@ -37,12 +37,10 @@ suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
 cannot break out of the wrapper into instruction position — injected text
 always stays visibly inside the untrusted-content block.
 
-A review split into three model calls (the `phases` input) ends each call with a
-message that names the call's part of the review and repeats its instructions.
-That message also holds the PR's title and description and, under `sequential`,
-the earlier calls' findings. They sit ahead of the instructions, in tags whose
-suffix no earlier call has seen. The system prompt keeps its own copy of the
-instructions.
+When the `phases` input splits a review, each call's last message holds the PR's
+title and description and, under `sequential`, the earlier calls' findings. Their
+tags carry a suffix no earlier call has seen, so a closing tag that one call was
+tricked into repeating cannot break out in a later call.
 
 ## Reporting a vulnerability
 

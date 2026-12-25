@@ -45,7 +45,7 @@ inputs:
     required: false
     default: "8000"
   phases:
-    description: "How the review dimensions are split across model calls: `combined` (one call carrying every dimension), `parallel` (three focused calls that each read deeper; the second and third start up to 20 seconds after the first, so the review takes about as long as its slowest call), or `sequential` (the same three calls in order, each seeing the earlier calls' findings). Three calls send roughly triple the prompt tokens. Most of that text is the same in each call, so a provider with prompt caching can bill the repeated part at its lower cache-read price. When two calls report findings on overlapping lines of the same file, only the higher-severity finding is kept. Empty = `combined`"
+    description: "How the review dimensions are split across model calls: `combined` (one call carrying every dimension), `parallel` (three focused calls that overlap and each read deeper, so the review takes about as long as its slowest call), or `sequential` (the same three calls in order, each seeing the earlier calls' findings). Three calls send roughly triple the prompt tokens. Most of that text is the same in each call, so a provider that caches prompts automatically can bill the repeated part at its lower cache-read price. When two calls report findings on overlapping lines of the same file, only the higher-severity finding is kept. Empty = `combined`"
     required: false
     default: combined
   context_budget_tokens:
