@@ -102,6 +102,8 @@ least sure of:
 When the defect is something missing, such as a check, an await or a cleanup
 call, quote the line it should sit beside and mark it:
 <finding title> — shown: <path>: "<nearest line>" (missing here)
+Quoting a file proves what the file says, not how an outside tool treats it.
+Only that tool's own documentation or output proves that.
 When no text shows that part, report the finding with severity "medium" and
 its real confidence. Never raise the confidence to keep the severity, and
 never leave a finding out because its labels are lower.
