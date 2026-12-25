@@ -278,8 +278,8 @@ silently reads the whole backing buffer when the array is a subarray view).
 exclusive ranges in slice, substring, and LIMIT/OFFSET; a truncation
 indicator ("N+") must fetch limit + 1 to detect overflow; a "> 0" test on
 indexOf, lastIndexOf, findIndex or search, which drops a match at position 0
-(write ">= 0" or "!== -1"). Boundary: do not flag a dotfile's leading dot, or
-code that says it leaves position 0 out on purpose.
+(write ">= 0"). Boundary: do not flag code that needs something before the
+match (a dotfile, items[index - 1]), or that says it skips position 0.
 (e) Behavioral asymmetry — sibling code paths handling the same input
 variant differently; merge points combining parallel sources (cache + DB,
 two search modes) must apply filters and limits equivalently to each source
@@ -298,9 +298,9 @@ case-sensitive comparisons on identifiers that arrive in mixed case (URLs,
 extensions, headers); error messages leaking internal paths or
 implementation state to clients; a failed read, parse or lookup whose fallback
 (a catch, "??") selects the branch that deletes, overwrites, skips a check or
-grants access. "Not set" (ENOENT, an absent key) may take that default, unless
-that opens access. "Could not read" (EACCES, a parse error) must fail or take
-the other branch.
+grants access. "Not set" (ENOENT, an absent key) may take that fallback, unless
+it opens access. "Could not read" (EACCES, a parse error) must fail or take the
+other branch.
 (g) Platform, encoding, and time — line handling that assumes \\n on
 possibly-CRLF content; timezone-naive or mixed UTC/local date logic;
 length/slice on multi-byte characters; TOCTOU gaps between stat/readdir and
@@ -326,10 +326,10 @@ export const CI_WORKFLOW_CHECKS = `For CI/workflow files (.yml), also check:
 - Untrusted input (PR titles/bodies, comments, branch names) passed via
   quoted env vars, never interpolated into run: commands.
 - concurrency blocks on deploy workflows.
-- if: conditions reference only context visible at evaluation time —
-  secrets is not, and neither is env in a job-level if:.
-- run: shell logic survives bash -e — a failing final "[ test ] && cmd"
-  fails the step; use if/then/fi.`
+- if: conditions reference only available contexts: never secrets, and never
+  env in a job-level if:. A step's if: can read its own env.
+- run: blocks survive bash -e — a false "[ test ] && cmd" ending a script or
+  function fails the step; use if/then/fi.`
 
 export const REPORTING_RULES = `REPORTING RULES — these override intuition:
 - No silent skipping: every issue found during analysis is reported,
@@ -373,7 +373,7 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   For a test, that is an assertion about the same case, in any provided test
   file, that would fail if that case broke. A test that only runs the same
   code does not count.
-  For text, that is the same section, the place it links to, or the comment on
+  For text, search the same section, the place it links to, or the comment on
   the constant it names: where the reader who needs it looks next.
   When you find it, write the blocked: line above, quoting it, and emit no
   finding. Otherwise add a line to "analysis" that starts with the finding's
