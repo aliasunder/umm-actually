@@ -418,7 +418,8 @@ export const createContextReader = (config: ContextReaderConfig, logger: Logger)
   }
 
   /** diffOnlyPaths carries changed files whose full text another prompt
-   *  section already renders (today: the conventions file). Demoting them here
+   *  section already renders (the conventions file when its section carries it
+   *  whole, and priority docs read before it). Demoting them here
    *  rather than after the fact means their budget is never spent, so it flows
    *  to related files and docs instead. */
   const readChangedFiles = async ({
@@ -717,9 +718,10 @@ export const createContextReader = (config: ContextReaderConfig, logger: Logger)
 
   /** Reads explicitly named documentation files, independent of mention
    *  matching or traceRelatedFiles. Budget-tracked like readChangedFiles.
-   *  excludePaths carries every path a higher-priority channel already claimed
-   *  (changed files, related files, the conventions file when its section
-   *  carries the whole file) so a doc's full text is never rendered twice.
+   *  excludePaths carries every path whose full text the prompt already has
+   *  (docs an earlier call read, changed files, related files, the conventions
+   *  file when its section carries the whole file) so a doc's full text is
+   *  never rendered twice.
    *  Presence-based exclusion is lossless — every excluded path already has
    *  its full text in the prompt via a higher-priority channel, so re-reading
    *  it here would only duplicate content and waste budget. */
