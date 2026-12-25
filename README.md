@@ -165,9 +165,9 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 ```
 
 - **What it logs:** one JSON line per completed review phase, with the message `review phase analysis` and that phase's `analysis` field.
-- **Matching a finding:** search the `analysis` text for the finding's title, then for its file path. After a title, the model is asked to write one of the next three words, followed by its evidence.
+- **Matching a finding:** search the `analysis` text for the finding's title, then for its file path. A finding can have several lines, each led by its title. The model is asked to mark some of them with the next three words.
 - **`reached:`** how a failure that needs a certain state, such as a setting or a call order, can happen, from where it starts to the failing line.
-- **`shown:`** the quoted text that proves a `high` or `critical` finding.
+- **`shown:`** for a `high` or `critical` finding, the quoted text that proves the part the model was least sure of. `(missing here)` after a quote marks the line that a missing piece, such as a check or an `await`, belongs beside.
 - **`blocked:`** the quoted line that prevents the failure, so no finding was posted.
 - **Findings already posted:** runs with debug off log no analysis. Turn debug on and push for a new review, which may not report the same finding. The Actions **Re-run** button replays the original workflow file, without the `env:` line. An `@umm review` comment runs the default branch's, so merge the `env:` line there first.
 - **Who can read it:** the analysis quotes repository content, and anyone who can read the workflow's logs can read it. On a public repository, that is everyone.
