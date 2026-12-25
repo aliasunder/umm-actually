@@ -23,14 +23,15 @@
  * be resolvable by reasoning over the provided files — no assumption of
  * tools, test runs, or repository access beyond the prompt context.
  */
-export type ReviewPass = {
-  /** The subjects the scope line names. */
-  subjects: ReadonlyArray<string>
-  /** The system prompt's sections this pass applies, as the scope line cites them. */
-  sectionNames: ReadonlyArray<string>
-  /** Those sections' text, repeated after the scope line. */
-  checklists: ReadonlyArray<string>
+/** One section of the shared instructions that a pass applies. */
+export type PassSection = {
+  subject: string
+  /** What the scope line calls the section in the system prompt. */
+  name: string
+  checklist: string
 }
+
+export type ReviewPass = ReadonlyArray<PassSection>
 
 export type ReviewPhase = {
   id: string
@@ -364,8 +365,11 @@ export const REVIEW_INSTRUCTIONS: ReadonlyArray<string> = [
  *  "owns" that dimension. The checklists come last, so they are the last text
  *  the model reads before it answers. */
 export const buildPassInstructions = (pass: ReviewPass): string => {
-  const scope = `PASS SCOPE: this pass covers ${pass.subjects.join(", ")}. Apply only
-${pass.sectionNames.join(" and ")} of the review instructions, together with the
+  const subjects = pass.map((section) => section.subject).join(", ")
+  const sectionNames = pass.map((section) => section.name).join(" and ")
+
+  const scope = `PASS SCOPE: this pass covers ${subjects}. Apply only
+${sectionNames} of the review instructions, together with the
 reporting, severity, output and file-attribution rules. Other passes apply the
 remaining sections, so do not work through their checklists or write their
 proof-of-work lines. Boundary: a concrete bug you notice while tracing is still
@@ -375,7 +379,7 @@ pass.`
   return [
     scope,
     "The sections this pass applies, repeated from the review instructions:",
-    ...pass.checklists,
+    ...pass.map((section) => section.checklist),
   ].join("\n\n")
 }
 
@@ -383,29 +387,39 @@ export const COMBINED_PHASE: ReviewPhase = { id: "combined", pass: null }
 
 export const CORRECTNESS_SECURITY_PHASE: ReviewPhase = {
   id: "correctness-security",
-  pass: {
-    subjects: ["correctness & security", "CI workflow checks"],
-    sectionNames: ["DIMENSION 1", "the CI/workflow checks"],
-    checklists: [DIMENSION_CORRECTNESS_SECURITY, CI_WORKFLOW_CHECKS],
-  },
+  pass: [
+    {
+      subject: "correctness & security",
+      name: "DIMENSION 1",
+      checklist: DIMENSION_CORRECTNESS_SECURITY,
+    },
+    {
+      subject: "CI workflow checks",
+      name: "the CI/workflow checks",
+      checklist: CI_WORKFLOW_CHECKS,
+    },
+  ],
 }
 
 export const CONVENTIONS_TESTS_PHASE: ReviewPhase = {
   id: "conventions-tests",
-  pass: {
-    subjects: ["code quality & conventions", "test quality & coverage"],
-    sectionNames: ["DIMENSION 2", "DIMENSION 3"],
-    checklists: [DIMENSION_CODE_QUALITY, DIMENSION_TEST_QUALITY],
-  },
+  pass: [
+    {
+      subject: "code quality & conventions",
+      name: "DIMENSION 2",
+      checklist: DIMENSION_CODE_QUALITY,
+    },
+    {
+      subject: "test quality & coverage",
+      name: "DIMENSION 3",
+      checklist: DIMENSION_TEST_QUALITY,
+    },
+  ],
 }
 
 export const SUBTLE_BUGS_PHASE: ReviewPhase = {
   id: "subtle-bugs",
-  pass: {
-    subjects: ["subtle bug patterns"],
-    sectionNames: ["DIMENSION 4"],
-    checklists: [DIMENSION_SUBTLE_BUGS],
-  },
+  pass: [{ subject: "subtle bug patterns", name: "DIMENSION 4", checklist: DIMENSION_SUBTLE_BUGS }],
 }
 
 /**

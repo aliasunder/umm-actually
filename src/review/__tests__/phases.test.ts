@@ -9,35 +9,45 @@ import {
   resolveStages,
 } from "../phases.js"
 
-// Test-owned copies of the phase shapes: drift in a phase's id, subjects or
-// checklists fails here rather than passing through the resolver.
+// Test-owned copies of the phase shapes: drift in a phase's id or in the
+// sections it applies fails here rather than passing through the resolver.
 const expectedCombinedPhase = { id: "combined", pass: null }
 
 const expectedCorrectnessSecurityPhase = {
   id: "correctness-security",
-  pass: {
-    subjects: ["correctness & security", "CI workflow checks"],
-    sectionNames: ["DIMENSION 1", "the CI/workflow checks"],
-    checklists: [DIMENSION_CORRECTNESS_SECURITY, CI_WORKFLOW_CHECKS],
-  },
+  pass: [
+    {
+      subject: "correctness & security",
+      name: "DIMENSION 1",
+      checklist: DIMENSION_CORRECTNESS_SECURITY,
+    },
+    {
+      subject: "CI workflow checks",
+      name: "the CI/workflow checks",
+      checklist: CI_WORKFLOW_CHECKS,
+    },
+  ],
 }
 
 const expectedConventionsTestsPhase = {
   id: "conventions-tests",
-  pass: {
-    subjects: ["code quality & conventions", "test quality & coverage"],
-    sectionNames: ["DIMENSION 2", "DIMENSION 3"],
-    checklists: [DIMENSION_CODE_QUALITY, DIMENSION_TEST_QUALITY],
-  },
+  pass: [
+    {
+      subject: "code quality & conventions",
+      name: "DIMENSION 2",
+      checklist: DIMENSION_CODE_QUALITY,
+    },
+    {
+      subject: "test quality & coverage",
+      name: "DIMENSION 3",
+      checklist: DIMENSION_TEST_QUALITY,
+    },
+  ],
 }
 
 const expectedSubtleBugsPhase = {
   id: "subtle-bugs",
-  pass: {
-    subjects: ["subtle bug patterns"],
-    sectionNames: ["DIMENSION 4"],
-    checklists: [DIMENSION_SUBTLE_BUGS],
-  },
+  pass: [{ subject: "subtle bug patterns", name: "DIMENSION 4", checklist: DIMENSION_SUBTLE_BUGS }],
 }
 
 describe("resolveStages", () => {
