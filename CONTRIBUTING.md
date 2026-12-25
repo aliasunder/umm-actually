@@ -101,12 +101,20 @@ finish, and a call that timed out reports no cost.
 
 `comparison.md` lists what each run found, by phase, severity and case.
 
-- **A match is a candidate.** The command matches a finding to a claim by file,
-  line and shared words. Read the matches before you rely on them.
-- **Judge the unjudged findings.** They match no known claim. Read each one
-  against the code, on both sides, and add it to the claims with the names of the
-  configurations it was `foundIn` (`main`, not the folder `main-run-1`). Then run
-  the comparison again.
+- **Judge the unjudged findings first,** on both sides, against the code at the
+  reviewed commit. Until then the comparison leaves out claims that either
+  configuration contributed.
+  - A finding that repeats a known claim in new words: add its title and
+    description to that claim's `otherWordings`. The command matches by shared
+    words and misses about one repeat in four.
+  - A new finding: add it as a claim, with the names of the configurations it was
+    `foundIn` (`main`, not the folder `main-run-1`).
+
+  Then run the comparison again with `--results`.
+
+- **Read the matches too** before a decision rests on them. Shared words can
+  mislead, and a match marked "ambiguous" had a second candidate with another
+  label.
 - **"Change" means a chance under 5%** of a difference at least that large
   between two identical configurations. "No change shown" can still hide one: a
   change needs at least six reviews that moved, counted once per pair of runs. Add

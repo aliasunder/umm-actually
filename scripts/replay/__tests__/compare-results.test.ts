@@ -5,12 +5,13 @@ import type { CaseResult, Claim, ReplayedFinding } from "../replay-files.js"
 const makeClaim = (caseId: string, overrides: Partial<Claim> = {}): Claim => ({
   caseId,
   label: "valid",
-  title: `Known claim of ${caseId}`,
+  title: "Known claim",
   description: "",
   category: "correctness",
   severity: "low",
   confidence: "high",
   foundIn: [],
+  otherWordings: [],
   locations: [{ file: "src/a.ts", line: 10 }],
   ...overrides,
 })
@@ -23,7 +24,7 @@ const makeFinding = (overrides: Partial<ReplayedFinding> = {}): ReplayedFinding 
   category: "correctness",
   severity: "low",
   confidence: "high",
-  title: "Replayed finding",
+  title: "Known claim",
   description: "",
   failureScenario: "",
   inline: true,
@@ -145,7 +146,7 @@ describe("renderComparison", () => {
 
   it("leaves contributed claims out of the test while a finding is unjudged", () => {
     const caseIds = ["case-01"]
-    const unjudged = makeFinding({ file: "src/other.ts", title: "Something new" })
+    const unjudged = makeFinding({ title: "Something new" })
     const report = renderComparison({
       runs: [
         makeRun("main", { caseIds, reproducedIn: caseIds }),
@@ -245,7 +246,7 @@ describe("renderComparison", () => {
 
   it("splits findings by phase and severity and lists each case", () => {
     const judged = makeFinding({ phase: "subtle-bugs", severity: "high" })
-    const unjudged = makeFinding({ file: "src/b.ts", title: "Something new" })
+    const unjudged = makeFinding({ title: "Something new" })
     const report = renderComparison({
       runs: [
         {
@@ -279,7 +280,7 @@ describe("renderComparison", () => {
       [
         "### case-01",
         "main run 1:",
-        "- `src/a.ts:10` Replayed finding (subtle-bugs, high) → rebutted: Known claim of case-01\n- `src/b.ts:10` Something new (combined, low) → unjudged",
+        "- `src/a.ts:10` Known claim (subtle-bugs, high) → rebutted: Known claim\n- `src/a.ts:10` Something new (combined, low) → unjudged",
         "Claims no run reproduced:",
         "- valid: Never found",
       ].join("\n\n"),

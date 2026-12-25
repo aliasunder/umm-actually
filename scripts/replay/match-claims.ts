@@ -2,20 +2,16 @@ import { normalizeTitle, titleSimilarity } from "../../src/review/title-similari
 import { normalizeWorkspacePath } from "../../src/review/workspace-path.js"
 import type { Claim, ReplayedFinding } from "./replay-files.js"
 
-/** Two findings this close in one file are candidates whatever their words.
- *  Distinct findings of one review sit this close in under one pair in ten. */
-const NEAR_LINES = 5
+/** Similarity from which a finding counts as the claim, wherever it points: a
+ *  repeat often names another line or file. Unrelated findings of one review
+ *  stayed below 0.25 when the limits were set by hand on a replay. */
+const SIMILARITY_FLOOR = 0.25
 
-/** Farther apart than NEAR_LINES, the words have to agree too. */
-const NEARBY_LINES = 15
+/** A finding within CLOSE_LINES of the claim needs a little less. */
+const CLOSE_SIMILARITY_FLOOR = 0.2
+const CLOSE_LINES = 5
 
-/** Just above what 95% of distinct nearby findings share (0.29). */
-const NEARBY_TEXT_SIMILARITY = 0.3
-
-/** Same floor as the engine's own duplicate check across nearby lines. */
-const SAME_FILE_TITLE_SIMILARITY = 0.5
-
-type FindingText = Pick<ReplayedFinding, "title" | "description">
+type Wording = Pick<ReplayedFinding, "title" | "description">
 
 export type ClaimMatch = {
   claim: Claim
@@ -30,25 +26,34 @@ const compareWords = (leftText: string, rightText: string): number => {
   })
 }
 
-const joinFindingText = ({ title, description }: FindingText): string => `${title} ${description}`
+/** The mean of the shared words in the titles and in the full texts. Titles
+ *  alone vary too much, and full texts alone share a review's vocabulary. */
+const compareWordings = (left: Wording, right: Wording): number => {
+  const titleWordsShared = compareWords(left.title, right.title)
+  const allWordsShared = compareWords(
+    `${left.title} ${left.description}`,
+    `${right.title} ${right.description}`,
+  )
+  return (titleWordsShared + allWordsShared) / 2
+}
 
-const isCandidate = ({
-  lineDistance,
-  textSimilarity,
-  sameFileTitleSimilarity,
-}: {
-  lineDistance: number
-  textSimilarity: number
-  sameFileTitleSimilarity: number
-}): boolean => {
-  if (lineDistance <= NEAR_LINES) return true
-  if (lineDistance <= NEARBY_LINES && textSimilarity >= NEARBY_TEXT_SIMILARITY) return true
-  return sameFileTitleSimilarity >= SAME_FILE_TITLE_SIMILARITY
+/** Lines between a finding and the claim's nearest location in the same file;
+ *  Infinity when the claim names no line of that file. */
+const measureLineDistance = (
+  finding: Pick<ReplayedFinding, "file" | "line">,
+  claim: Claim,
+): number => {
+  const lineDistances = claim.locations
+    .filter((location) => {
+      return normalizeWorkspacePath(location.file) === normalizeWorkspacePath(finding.file)
+    })
+    .map((location) => Math.abs(location.line - finding.line))
+  return Math.min(...lineDistances)
 }
 
 /** The known claim a replayed finding most likely repeats, or undefined. The
  *  caller passes the claims of the finding's own case. A match is a candidate
- *  for a person to read: position and shared words can both mislead. */
+ *  for a person to read, because shared words can mislead. */
 export const findMatchingClaim = ({
   finding,
   claims,
@@ -57,25 +62,22 @@ export const findMatchingClaim = ({
   claims: readonly Claim[]
 }): ClaimMatch | undefined => {
   const candidates = claims
-    .flatMap((claim) => {
-      const lineDistances = claim.locations
-        .filter((location) => {
-          return normalizeWorkspacePath(location.file) === normalizeWorkspacePath(finding.file)
-        })
-        .map((location) => Math.abs(location.line - finding.line))
-
-      if (lineDistances.length === 0) return []
-
-      const lineDistance = Math.min(...lineDistances)
-      const textSimilarity = compareWords(joinFindingText(finding), joinFindingText(claim))
-      const sameFileTitleSimilarity = compareWords(finding.title, claim.title)
-
-      return isCandidate({ lineDistance, textSimilarity, sameFileTitleSimilarity })
-        ? [{ claim, lineDistance, textSimilarity }]
-        : []
+    .map((claim) => {
+      const similarities = [claim, ...claim.otherWordings].map((wording) => {
+        return compareWordings(finding, wording)
+      })
+      return {
+        claim,
+        similarity: Math.max(...similarities),
+        lineDistance: measureLineDistance(finding, claim),
+      }
+    })
+    .filter(({ similarity, lineDistance }) => {
+      const floor = lineDistance <= CLOSE_LINES ? CLOSE_SIMILARITY_FLOOR : SIMILARITY_FLOOR
+      return similarity >= floor
     })
     .toSorted((left, right) => {
-      return right.textSimilarity - left.textSimilarity || left.lineDistance - right.lineDistance
+      return right.similarity - left.similarity || left.lineDistance - right.lineDistance
     })
   const best = candidates[0]
 

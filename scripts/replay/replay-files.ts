@@ -87,6 +87,11 @@ const claimSchema = z.strictObject({
   /** Configurations whose replay contributed the claim; empty for a claim from
    *  the original review. */
   foundIn: z.array(folderSafeName),
+  /** Texts of findings a person judged to repeat this claim. The matcher
+   *  compares with them too, so one correction by hand holds from then on. */
+  otherWordings: z
+    .array(z.strictObject({ title: z.string(), description: z.string() }))
+    .default([]),
   locations: z.array(z.strictObject({ file: z.string(), line: z.int().positive() })).min(1),
 })
 
