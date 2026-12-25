@@ -23,6 +23,7 @@
  * be resolvable by reasoning over the provided files — no assumption of
  * tools, test runs, or repository access beyond the prompt context.
  */
+
 /** One section of the shared instructions that a pass applies. */
 export type PassSection = {
   subject: string
