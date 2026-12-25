@@ -33,7 +33,7 @@ inputs:
     required: false
     default: ""
   severity_threshold:
-    description: "Minimum severity to post: low | medium | high | critical. The model is asked to use `high` and `critical` only when the text it was given proves the finding. It is asked to label a severe problem it could not prove `medium`, so a threshold of `high` leaves it out. Empty = `low`"
+    description: "Minimum severity to post: low | medium | high | critical. The model is asked to label a severe problem `medium` when the text it was given does not prove it, so a threshold of `high` or `critical` leaves that finding out. Empty = `low`"
     required: false
     default: low
   conventions_file:
