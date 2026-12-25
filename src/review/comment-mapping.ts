@@ -514,7 +514,7 @@ export const buildStatusComment = ({
   const capNote =
     droppedByCap.length === 0
       ? ""
-      : `_${droppedByCap.length} lower-severity finding(s) omitted by the max_findings cap: ${droppedByCap.map((finding) => renderCodeSpan(`${finding.file}:${finding.line}`)).join(", ")}_`
+      : `_${droppedByCap.length} lower-ranked finding(s) omitted by the max_findings cap: ${droppedByCap.map((finding) => renderCodeSpan(`${finding.file}:${finding.line}`)).join(", ")}_`
   const incompleteNote = [
     buildIncompleteNote(incompletePhases),
     ...(reviewDeadlineExceeded

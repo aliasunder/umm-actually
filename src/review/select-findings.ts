@@ -1,5 +1,5 @@
 import type { Finding, FindingSeverity } from "./finding.js"
-import { SEVERITY_RANK } from "./finding.js"
+import { compareBySeverityThenConfidence, SEVERITY_RANK } from "./finding.js"
 
 export type SelectionResult<FindingType extends Finding> = {
   selected: FindingType[]
@@ -35,9 +35,10 @@ const isDuplicate = (candidate: Finding, kept: Finding): boolean => {
 
 /**
  * Threshold-filter, dedupe, sort, and (only when a cap was provided) cap.
- * Dedupe keeps the higher-severity finding when two findings of the same
- * category overlap in the same file. Duplicates between review phases are
- * collapsed earlier, by merge-phase-findings.ts, without the category match.
+ * Dedupe keeps the higher severity, then the higher confidence, when two
+ * findings of the same category overlap in the same file. Duplicates between
+ * review phases are collapsed earlier, by merge-phase-findings.ts, without the
+ * category match.
  */
 export const selectFindings = <FindingType extends Finding>({
   findings,
@@ -54,13 +55,13 @@ export const selectFindings = <FindingType extends Finding>({
   const droppedBelowThreshold = findings.length - aboveThreshold.length
 
   // Sort with the full comparator before deduping — dedupe preserves order,
-  // so the kept finding in any duplicate pair is always the more severe one
-  // (ties broken deterministically by file, then line) and the result needs
-  // no second sort.
+  // so the kept finding in any duplicate pair is always the more severe one,
+  // or the more confident one at equal severity (ties broken deterministically
+  // by file, then line), and the result needs no second sort.
   const sorted = [...aboveThreshold].sort((first, second) => {
-    const severityDifference = SEVERITY_RANK[second.severity] - SEVERITY_RANK[first.severity]
+    const rankDifference = compareBySeverityThenConfidence(first, second)
 
-    if (severityDifference !== 0) return severityDifference
+    if (rankDifference !== 0) return rankDifference
     if (first.file !== second.file) return first.file.localeCompare(second.file)
     return first.line - second.line
   })
@@ -70,7 +71,7 @@ export const selectFindings = <FindingType extends Finding>({
   }, [])
 
   // Findings removed because another finding in the same file + category
-  // covers an overlapping line range at equal or higher severity.
+  // covers an overlapping line range and ranks at least as high.
   const droppedAsOverlapping = aboveThreshold.length - deduplicated.length
 
   if (maxFindings === undefined || deduplicated.length <= maxFindings) {
