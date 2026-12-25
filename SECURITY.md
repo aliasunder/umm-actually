@@ -52,13 +52,13 @@ and a malicious PR could get an earlier call to copy a tag it saw into a
 finding. That copy is plain text in the later call: the findings sit in tags
 whose suffix no earlier call has seen, and every `<` in a finding is escaped.
 
-A reply on one of the bot's findings can make the next review leave a finding
-out. Only replies from people who can write to the repository reach the model.
-Any one of them can settle a finding, on their own PR too.
-
 The tags wrap only what the action puts in the prompt. With a model slug that
 ends in `:online`, OpenRouter adds web search results outside any tag, so text
 from a web page reaches the model unmarked.
+
+A reply on one of the bot's findings can make the next review leave a finding
+out. Only replies from people who can write to the repository reach the model.
+Any one of them can do this, on their own PR too.
 
 ## Reporting a vulnerability
 

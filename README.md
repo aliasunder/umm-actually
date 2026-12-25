@@ -7,7 +7,7 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 - Reviews the PR diff **and traces changed code into its callers** — regressions and pre-existing bugs in affected code are findings, not noise
 - Reads your repo's conventions file (`AGENTS.md` by default) and reviews against it
 - Posts one consolidated PR review when there are inline findings, with comments anchored to diff lines; completed runs also update a status comment, including when there are no findings
-- **Reads your replies** — the next review gets its earlier findings with your answers, and the model is told to leave out what you fixed, rejected or deferred (see [Replying to findings](#replying-to-findings))
+- **Reads your replies** — the next review gets the findings already posted on the PR, with your replies, and the model is told to leave out what you fixed, rejected or deferred (see [Replying to findings](#replying-to-findings))
 - Structured output end to end: every finding carries a category, severity, confidence, and a concrete failure scenario
 - **Drops non-findings before they post** — findings that conclude "no bug here" (an `N/A — …` title, a "no action needed" suggestion, a "…is correct" title) are filtered deterministically
 - Model-agnostic via OpenRouter — pick your model, see your per-call costs; every finding comment carries an `umm-actually · <model>` byline naming the model that produced that finding
@@ -130,21 +130,22 @@ An empty value, such as an unset repo variable, selects the input's default, so 
 
 ## Replying to findings
 
-To settle a finding, reply on its thread before you push again. The next review gets the reply, and the model is told to treat the finding by what the reply says:
+To settle a finding, reply on its thread before you push again. The next review gets the reply. A finding that is already posted seldom posts again, whatever the reply says. The reply decides what the model is told to do with the same kind of defect in another place:
 
-| Your reply                                                             | The same finding                                  | The same kind of defect in another place                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
-| **Fixed** — "Fixed in …", "Already handled"                            | Left out, unless the code still has the defect    | Reported                                                                  |
-| **Rejected** — "Not changing this", "This is intentional", "Won't fix" | Left out, unless the code contradicts your reason | Left out where your reason is a fact about the code that also holds there |
-| **Deferred** — "Deferring this to a follow-up change"                  | Left out                                          | Reported only on lines the PR adds                                        |
-| No reply, or any other reply                                           | Left out                                          | Reported                                                                  |
+| Your reply                                                             | The same kind of defect in another place                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Fixed** — "Fixed in …", "Already handled"                            | Reported                                                                  |
+| **Rejected** — "Not changing this", "This is intentional", "Won't fix" | Left out where your reason is a fact about the code that also holds there |
+| **Deferred** — "Deferring this to a follow-up change"                  | Reported only on lines the PR adds                                        |
+| No reply, or any other reply                                           | Reported                                                                  |
 
 - **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
-- **Duplicates:** the checks in step 6 above still run, so a finding close to an earlier one, or titled much like it, can be dropped. That includes a fix that didn't work, which the model is told to report again.
+- **Silence doesn't confirm a fix:** the model is told to report a finding again when the code still has the defect or contradicts your reason. The duplicate check ([How it works](#how-it-works), step 6) usually drops that report, because it sits where the first one did.
+- **Close or similar defects:** the same check can drop a defect in another place, when it sits near an earlier finding or has much the same title.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
-- **Seeing what was left out:** the run log has two lines. `findings the model says it left out` is the model's own account, which can miss one or add one. `dedup suppressed finding` names each finding step 6 dropped as already posted.
+- **Seeing what was left out:** search the run log for two messages. `findings the model says it left out` is the model's own list of what a reply settled, which can miss one or add one. `dedup suppressed finding` names each finding the duplicate check dropped.
 
 ## Non-finding filter
 
