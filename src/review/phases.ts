@@ -101,7 +101,7 @@ has a boundary; the boundary is what separates a finding from noise.
 Naming: values named for what they ARE (searchText, not needle); functions
 named for what they DO, specifically; callback params explicit (entry, not
 e); booleans named for the affirmative state. Side-effect prefixes (ensure*, check*, init*, setup*) on functions whose
-return value callers consume misstates the point — name for the return
+return value callers consume misstate the point — name for the return
 (getPdfEngine, resolveConfig). Boundary: keep the prefix when every call
 site in the provided files ignores the return (a true ensure-invariant).
 
@@ -278,8 +278,8 @@ silently reads the whole backing buffer when the array is a subarray view).
 exclusive ranges in slice, substring, and LIMIT/OFFSET; a truncation
 indicator ("N+") must fetch limit + 1 to detect overflow; a "> 0" test on
 indexOf, lastIndexOf, findIndex or search, which drops a match at position 0
-(the test is ">= 0" or "!== -1") unless the code says position 0 is left out
-on purpose, as for a dotfile.
+(write ">= 0" or "!== -1"). Boundary: do not flag it when the code says
+position 0 is left out on purpose, as for a dotfile.
 (e) Behavioral asymmetry — sibling code paths handling the same input
 variant differently; merge points combining parallel sources (cache + DB,
 two search modes) must apply filters and limits equivalently to each source
@@ -298,9 +298,9 @@ case-sensitive comparisons on identifiers that arrive in mixed case (URLs,
 extensions, headers); error messages leaking internal paths or
 implementation state to clients; a failed read, parse or lookup whose fallback
 (a catch, "??") selects the branch that deletes, overwrites, skips a check or
-grants access. "Not set" (ENOENT, an absent key) may take that default. "Could
-not read" (EACCES, a parse error) must fail or take the branch that changes
-nothing.
+grants access. "Not set" (ENOENT, an absent key) may take that default, except
+to grant access. "Could not read" (EACCES, a parse error) must fail or take the
+other branch.
 (g) Platform, encoding, and time — line handling that assumes \\n on
 possibly-CRLF content; timezone-naive or mixed UTC/local date logic;
 length/slice on multi-byte characters; TOCTOU gaps between stat/readdir and
