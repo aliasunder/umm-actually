@@ -11,9 +11,10 @@ const pullGetResponse: Record<string, unknown> = JSON.parse(
 
 type StubResponse = { data: unknown } | { error: unknown }
 
-/** Records every call; replays queued responses in order, throwing queued errors. */
 type GraphqlResponse = { data: unknown } | { error: unknown }
 
+/** Records every call; replays queued responses in order, throwing queued errors.
+ *  Permission lookups are answered by login instead. */
 const makeOctokitStub = ({
   getResponses = [],
   createReviewResponses = [],
