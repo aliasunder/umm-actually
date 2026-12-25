@@ -249,7 +249,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags position searches whose guard drops a match at position 0", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0" or "!== -1"). Boundary: do not flag it when the code says position 0 is left out on purpose, as for a dotfile.',
+      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0" or "!== -1"). Boundary: do not flag a dotfile\'s leading dot, or code that says it leaves position 0 out on purpose.',
     )
   })
 
@@ -261,7 +261,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags a failed read that falls back to the destructive branch", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default, except to grant access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
+      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default, unless that opens access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
     )
   })
 
@@ -282,10 +282,14 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 })
 
 describe("CI_WORKFLOW_CHECKS", () => {
-  it("carries the bash -e short-circuit and if:-evaluation-time rules", () => {
+  it("carries the bash -e rule and the contexts an if: condition cannot read", () => {
     const normalized = CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")
-    expect(normalized).toContain('a failing "[ test ] && cmd" short-circuit aborts the job')
-    expect(normalized).toContain("GitHub evaluates if: before the step runs")
+    expect(normalized).toContain(
+      'a failing final "[ test ] && cmd" fails the step; use if/then/fi.',
+    )
+    expect(normalized).toContain(
+      "if: conditions reference only context visible at evaluation time — secrets is not, and neither is env in a job-level if:.",
+    )
   })
 })
 
@@ -316,7 +320,7 @@ describe("REPORTING_RULES", () => {
 
   it("tells a removed diff line from a moved one", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
-      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there. The same text on a "+" line was moved.',
+      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there. The same text on a "+" line may have moved.',
     )
   })
 
