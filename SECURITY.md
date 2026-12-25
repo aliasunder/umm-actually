@@ -16,15 +16,13 @@ review. The attack surface this repository owns:
 
 ## Data flow — know what leaves GitHub
 
-By design, the action sends this content to the model you configure via
-OpenRouter:
+By design, the action sends this to the model you configure via OpenRouter:
 
 - the PR's title, description, branch names and diff
 - the changed files, and files that import or mention them
-- the conventions file (`AGENTS.md` by default), and the files listed in the
-  `priority_docs` input (`README.md` by default)
-- earlier comments on the PR from the account behind `github_token`, which
-  include the action's own findings
+- the `conventions_file` (`AGENTS.md` by default) and the `priority_docs` files
+  (`README.md` by default)
+- earlier PR comments by the account behind `github_token`
 
 With a model slug that ends in `:online`, OpenRouter also runs a web search, so
 a search engine receives a query built from part of that content.
