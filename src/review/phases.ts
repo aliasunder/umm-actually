@@ -278,8 +278,8 @@ silently reads the whole backing buffer when the array is a subarray view).
 exclusive ranges in slice, substring, and LIMIT/OFFSET; a truncation
 indicator ("N+") must fetch limit + 1 to detect overflow; a "> 0" test on
 indexOf, lastIndexOf, findIndex or search, which drops a match at position 0
-(write ">= 0" or "!== -1"). Boundary: do not flag it when the code says
-position 0 is left out on purpose, as for a dotfile.
+(write ">= 0" or "!== -1"). Boundary: do not flag a dotfile's leading dot, or
+code that says it leaves position 0 out on purpose.
 (e) Behavioral asymmetry — sibling code paths handling the same input
 variant differently; merge points combining parallel sources (cache + DB,
 two search modes) must apply filters and limits equivalently to each source
@@ -298,9 +298,9 @@ case-sensitive comparisons on identifiers that arrive in mixed case (URLs,
 extensions, headers); error messages leaking internal paths or
 implementation state to clients; a failed read, parse or lookup whose fallback
 (a catch, "??") selects the branch that deletes, overwrites, skips a check or
-grants access. "Not set" (ENOENT, an absent key) may take that default, except
-to grant access. "Could not read" (EACCES, a parse error) must fail or take the
-other branch.
+grants access. "Not set" (ENOENT, an absent key) may take that default, unless
+that opens access. "Could not read" (EACCES, a parse error) must fail or take
+the other branch.
 (g) Platform, encoding, and time — line handling that assumes \\n on
 possibly-CRLF content; timezone-naive or mixed UTC/local date logic;
 length/slice on multi-byte characters; TOCTOU gaps between stat/readdir and
@@ -327,9 +327,9 @@ export const CI_WORKFLOW_CHECKS = `For CI/workflow files (.yml), also check:
   quoted env vars, never interpolated into run: commands.
 - concurrency blocks on deploy workflows.
 - if: conditions reference only context visible at evaluation time —
-  step-level env is not; GitHub evaluates if: before the step runs.
-- run: shell logic survives bash -e — a failing "[ test ] && cmd"
-  short-circuit aborts the job; use if/then/fi.`
+  secrets is not, and neither is env in a job-level if:.
+- run: shell logic survives bash -e — a failing final "[ test ] && cmd"
+  fails the step; use if/then/fi.`
 
 export const REPORTING_RULES = `REPORTING RULES — these override intuition:
 - No silent skipping: every issue found during analysis is reported,
@@ -367,7 +367,7 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   failure is rare, small, cheap or limited to the worst reasonable input size.
 - Removed lines: a diff line marked "-" is gone from that place after this
   change, so never describe it as present or added there. The same text on a
-  "+" line was moved.
+  "+" line may have moved.
 - Missing is a claim to check: before you report that a test, document,
   comment or description lacks something, or that an edit dropped it, look for
   it in the provided files.
