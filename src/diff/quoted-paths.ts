@@ -36,7 +36,7 @@ const CHARACTER_ESCAPE_BYTES = new Map([
 
 /** A character that ends a line: LF, VT, FF, CR, NEL (U+0085), or a Unicode
  *  line or paragraph separator (U+2028, U+2029). */
-const LINE_BREAK_CHARACTERS = /[\n\v\f\r\u0085\u2028\u2029]/gu
+export const LINE_BREAK_CHARACTERS = /[\n\v\f\r\u0085\u2028\u2029]/gu
 
 /** The bytes one token stands for, or null for an escape git never writes. */
 const getTokenBytes = (match: RegExpExecArray): Buffer | null => {
