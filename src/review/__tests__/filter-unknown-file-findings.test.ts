@@ -316,7 +316,6 @@ describe("filterUnknownFileFindings", () => {
       relatedFiles: [],
       relatedDocs: [relatedDoc],
       annotatedDiff: "",
-      priorFindings: [],
       priorBotComments: [],
       delimiterNonce: "abc123def456",
     })

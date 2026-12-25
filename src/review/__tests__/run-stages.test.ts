@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { createTestLogger, logsWithMessage } from "../../__tests__/test-logger.js"
 import type { StructuredReviewResult } from "../../openrouter/client.js"
 import type { Finding } from "../finding.js"
@@ -16,7 +16,7 @@ const runStages = (
 }
 
 const makePhase = (id: string): ReviewPhase => {
-  return { id, instructionSections: [`instructions for ${id}`] }
+  return { id, pass: null }
 }
 
 const makeResult = (overrides: Partial<StructuredReviewResult> = {}): StructuredReviewResult => {
@@ -58,6 +58,10 @@ const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => 
 const phaseA = makePhase("a")
 const phaseB = makePhase("b")
 const phaseC = makePhase("c")
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe("runStages", () => {
   it("does not invoke any phase when the review deadline has already expired", async () => {
@@ -133,27 +137,77 @@ describe("runStages", () => {
     ])
   })
 
-  it("dispatches a stage's phases together with empty prior findings and returns outcomes in phase order", async () => {
+  it("starts a stage's later phases together 20 seconds after the first, and returns outcomes in phase order", async () => {
+    vi.useFakeTimers()
     const resultA = makeResult({ modelUsed: "model/a" })
     const resultB = makeResult({ modelUsed: "model/b" })
+    const resultC = makeResult({ modelUsed: "model/c" })
     const deferredA = Promise.withResolvers<StructuredReviewResult>()
+    const deferredB = Promise.withResolvers<StructuredReviewResult>()
     const { runPhase, calls } = makeRunPhase({
       a: () => deferredA.promise,
-      b: () => resultB,
+      b: () => deferredB.promise,
+      c: () => resultC,
     })
+    const callA = { phase: "a", priorFindings: [] }
+    const callB = { phase: "b", priorFindings: [] }
+    const callC = { phase: "c", priorFindings: [] }
 
-    const pending = runStages({ stages: [[phaseA, phaseB]], runPhase }, createTestLogger())
-    // Both phases were called before the first one settled
-    expect(calls).toEqual([
-      { phase: "a", priorFindings: [] },
-      { phase: "b", priorFindings: [] },
-    ])
+    const pending = runStages({ stages: [[phaseA, phaseB, phaseC]], runPhase }, createTestLogger())
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(calls).toEqual([callA])
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toEqual([callA, callB, callC])
+
+    deferredB.resolve(resultB)
     deferredA.resolve(resultA)
-
     expect(await pending).toEqual([
       { phase: phaseA, status: "completed", result: resultA },
       { phase: phaseB, status: "completed", result: resultB },
+      { phase: phaseC, status: "completed", result: resultC },
     ])
+  })
+
+  it.each([
+    { label: "completes", respondToFirstPhase: () => makeResult() },
+    {
+      label: "fails",
+      respondToFirstPhase: () => Promise.reject(new Error("model exploded")),
+    },
+  ])(
+    "starts the later phases without waiting out the lead when the first one $label",
+    async ({ respondToFirstPhase }) => {
+      vi.useFakeTimers()
+      const { runPhase, calls } = makeRunPhase({
+        a: respondToFirstPhase,
+        b: () => makeResult(),
+        c: () => makeResult(),
+      })
+
+      // The clock never moves, so a wait for the lead would hang this test
+      await runStages({ stages: [[phaseA, phaseB, phaseC]], runPhase }, createTestLogger())
+
+      expect(calls.map((call) => call.phase)).toEqual(["a", "b", "c"])
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
+
+  it("sets no lead for a stage with one phase", async () => {
+    vi.useFakeTimers()
+    const deferredA = Promise.withResolvers<StructuredReviewResult>()
+    const { runPhase, calls } = makeRunPhase({
+      a: () => deferredA.promise,
+      b: () => makeResult(),
+    })
+
+    const pending = runStages({ stages: [[phaseA], [phaseB]], runPhase }, createTestLogger())
+    expect(calls.map((call) => call.phase)).toEqual(["a"])
+    expect(vi.getTimerCount()).toBe(0)
+
+    deferredA.resolve(makeResult())
+    await pending
+    expect(calls.map((call) => call.phase)).toEqual(["a", "b"])
   })
 
   it("passes every earlier stage's raw findings to the next stage", async () => {

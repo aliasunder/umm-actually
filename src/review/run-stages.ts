@@ -2,7 +2,7 @@
  * Dispatch stack for phased reviews:
  *
  *   runStages        — loops over stages in order, threading prior findings
- *     └ runStage     — fires one stage's phases concurrently via Promise.all
+ *     └ runStage     — starts one stage's first phase, then the others together
  *         └ runPhase — caller-provided: one model call for one phase
  *
  * A stage is a group of phases that run at the same time. In `parallel`
@@ -72,52 +72,87 @@ const isDeadlineExceeded = (error: unknown): boolean => {
   )
 }
 
-/** Fires one stage's phases concurrently. Each phase is tried
- *  independently — a failed phase does not cancel its siblings. */
+/** Runs one phase and reports how it ended. It never rejects, so a failed
+ *  phase does not cancel its siblings. */
+const settlePhase = async (
+  {
+    phase,
+    priorFindings,
+    runPhase,
+  }: { phase: ReviewPhase; priorFindings: Finding[]; runPhase: RunPhase },
+  logger: Logger,
+): Promise<PhaseOutcome> => {
+  try {
+    const result = await runPhase({ phase, priorFindings })
+    logger.info("review phase completed", {
+      phase: phase.id,
+      modelUsed: result.modelUsed,
+      totalAttemptCount: result.attempts.length,
+      findingsCount: result.review.findings.length,
+    })
+    logger.debug("review phase analysis", {
+      phase: phase.id,
+      analysis: result.review.analysis,
+    })
+    return { phase, status: "completed", result }
+  } catch (error) {
+    logger.warn("review phase failed", {
+      phase: phase.id,
+      error: describeError(error),
+    })
+
+    const deadlineExceeded = isDeadlineExceeded(error)
+
+    return {
+      phase,
+      status: "failed",
+      error,
+      ...(deadlineExceeded ? { deadlineExceeded } : {}),
+    }
+  }
+}
+
+/** Resolves once the lead time is over or the first phase has ended, whichever
+ *  comes first. */
+const waitForCacheLead = async (
+  firstOutcome: Promise<PhaseOutcome>,
+  cacheLeadMs: number,
+): Promise<void> => {
+  await new Promise<void>((resolve) => {
+    const leadTimer = setTimeout(resolve, cacheLeadMs)
+    void firstOutcome.then(() => {
+      clearTimeout(leadTimer)
+      resolve()
+    })
+  })
+}
+
+/** Runs one stage's phases, the later ones together after the first one's
+ *  lead. A stage with one phase has nothing to wait for. */
 const runStage = async (
   {
     stage,
     priorFindings,
     runPhase,
+    cacheLeadMs,
   }: {
     stage: ReviewStage
     priorFindings: Finding[]
     runPhase: RunPhase
+    cacheLeadMs: number
   },
   logger: Logger,
 ): Promise<PhaseOutcome[]> => {
-  return Promise.all(
-    stage.map(async (phase): Promise<PhaseOutcome> => {
-      try {
-        const result = await runPhase({ phase, priorFindings })
-        logger.info("review phase completed", {
-          phase: phase.id,
-          modelUsed: result.modelUsed,
-          totalAttemptCount: result.attempts.length,
-          findingsCount: result.review.findings.length,
-        })
-        logger.debug("review phase analysis", {
-          phase: phase.id,
-          analysis: result.review.analysis,
-        })
-        return { phase, status: "completed", result }
-      } catch (error) {
-        logger.warn("review phase failed", {
-          phase: phase.id,
-          error: describeError(error),
-        })
+  const [firstPhase, ...laterPhases] = stage
 
-        const deadlineExceeded = isDeadlineExceeded(error)
+  if (!firstPhase) return []
+  const firstOutcome = settlePhase({ phase: firstPhase, priorFindings, runPhase }, logger)
 
-        return {
-          phase,
-          status: "failed",
-          error,
-          ...(deadlineExceeded ? { deadlineExceeded } : {}),
-        }
-      }
-    }),
-  )
+  if (laterPhases.length > 0) await waitForCacheLead(firstOutcome, cacheLeadMs)
+  return Promise.all([
+    firstOutcome,
+    ...laterPhases.map((phase) => settlePhase({ phase, priorFindings, runPhase }, logger)),
+  ])
 }
 
 const notAttempted = (phase: ReviewPhase): PhaseOutcome => {
@@ -138,10 +173,17 @@ const completedFindings = (outcomes: PhaseOutcome[]): Finding[] => {
   return filterNonFindings(rawFindings).findings
 }
 
+/** How long a stage's first phase runs alone before the others start.
+ *  - A provider caches a prompt once it has read it, so phases that start
+ *    together each pay the full price for the text they share.
+ *  - 51 of 53 sampled calls had sent their first token within 20 seconds. A
+ *    slower one costs the saving, never a finding. */
+const CACHE_LEAD_MS = 20_000
+
 /**
- * Runs each stage's phases concurrently and the stages in order, passing
- * every earlier stage's findings (non-findings removed) to the next stage as
- * prior findings.
+ * Runs each stage's phases concurrently, the first one with a short lead, and
+ * the stages in order, passing every earlier stage's findings (non-findings
+ * removed) to the next stage as prior findings.
  * runPhase must bound active calls using the same deadline as remainingReviewMs;
  * this dispatcher only prevents new stages from starting after expiry.
  * Outcomes come back in stage-then-phase order regardless of completion
@@ -152,10 +194,12 @@ export const runStages = async (
     stages,
     runPhase,
     remainingReviewMs,
+    cacheLeadMs = CACHE_LEAD_MS,
   }: {
     stages: ReviewStage[]
     runPhase: RunPhase
     remainingReviewMs: () => number
+    cacheLeadMs?: number
   },
   logger: Logger,
 ): Promise<PhaseOutcome[]> => {
@@ -184,7 +228,7 @@ export const runStages = async (
       break
     }
     const stageOutcomes = await runStage(
-      { stage, priorFindings: completedFindings(outcomes), runPhase },
+      { stage, priorFindings: completedFindings(outcomes), runPhase, cacheLeadMs },
       logger,
     )
     outcomes = [...outcomes, ...stageOutcomes]

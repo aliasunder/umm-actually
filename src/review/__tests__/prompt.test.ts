@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { PrContext } from "../../github/event.js"
-import { COMBINED_PHASE as combinedPhase } from "../phases.js"
 import {
+  CONVENTIONS_TESTS_PHASE,
+  CORRECTNESS_SECURITY_PHASE,
+  SUBTLE_BUGS_PHASE,
+  type ReviewPass,
+  type ReviewPhase,
+} from "../phases.js"
+import {
+  buildPassMessage,
   buildSystemPrompt,
   buildUserPrompt,
   conventionsRenderInFull,
@@ -41,20 +48,57 @@ const makeUserPromptParts = () => ({
   ],
   relatedDocs: [],
   annotatedDiff: "=== src/greeter.ts ===\n@@ -1,1 +1,1 @@\n     1 + export const greet",
-  priorFindings: [],
   priorBotComments: [],
   delimiterNonce: "abc123def456",
 })
 
+/** The first words of each system prompt section, in order. Sections cite each
+ *  other as "above" and "below", so the order is part of the text. */
+const SYSTEM_PROMPT_SECTION_OPENINGS = [
+  "You are umm-actually, a code review bot.",
+  "DIMENSION 1 — CORRECTNESS & SECURITY.",
+  "DIMENSION 2 — CODE QUALITY & CONVENTIONS.",
+  "DIMENSION 3 — TEST QUALITY & COVERAGE.",
+  "DIMENSION 4 — SUBTLE BUG PATTERNS.",
+  "For CI/workflow files (.yml), also check:",
+  "REPORTING RULES — these override intuition:",
+  'Before reporting findings, fill the "analysis" field:',
+  "Severity rubric:",
+  "RESPONSE ENVELOPE —",
+  "OUTPUT DISCIPLINE —",
+  "Prompt sections: the annotated diff",
+]
+
+/** One section of the system prompt, from its opening words to the next section. */
+const getSystemPromptSection = (opening: string): string => {
+  const systemPrompt = buildSystemPrompt()
+  const nextOpening =
+    SYSTEM_PROMPT_SECTION_OPENINGS[SYSTEM_PROMPT_SECTION_OPENINGS.indexOf(opening) + 1]
+
+  if (!nextOpening) throw new Error(`no section follows "${opening}"`)
+  return systemPrompt
+    .slice(systemPrompt.indexOf(opening), systemPrompt.indexOf(nextOpening))
+    .trimEnd()
+}
+
+const getPass = (phase: ReviewPhase): ReviewPass => {
+  if (!phase.pass) throw new Error(`phase ${phase.id} has no pass`)
+  return phase.pass
+}
+
 describe("buildSystemPrompt", () => {
-  it("is deterministic for the same phase", () => {
-    expect(buildSystemPrompt({ phase: combinedPhase })).toBe(
-      buildSystemPrompt({ phase: combinedPhase }),
-    )
+  it("shows every section once, in the order the sections cite each other", () => {
+    const openingsFound = buildSystemPrompt()
+      .split("\n")
+      .flatMap((line) => {
+        return SYSTEM_PROMPT_SECTION_OPENINGS.filter((opening) => line.startsWith(opening))
+      })
+
+    expect(openingsFound).toEqual(SYSTEM_PROMPT_SECTION_OPENINGS)
   })
 
   it("carries the diff-anchored tracing scope, all dimensions, and the anchoring contract", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     expect(systemPrompt).toContain("the diff is your entry point, not your boundary")
     expect(systemPrompt).toContain("DIMENSION 1 — CORRECTNESS & SECURITY")
@@ -99,7 +143,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it('requires "file" to be copied from a file block or conventions section path attribute, or a diff header', () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase }).replace(/\s+/g, " ")
+    const systemPrompt = buildSystemPrompt().replace(/\s+/g, " ")
 
     expect(systemPrompt).toContain(
       'copy the exact path="…" attribute of one file block or the conventions section, or the path in one "=== path ===" diff header — nothing appended, nothing paraphrased',
@@ -108,7 +152,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("requires a path-attributed quote for every finding outside the annotated diff", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     expect(systemPrompt).toContain(
       [
@@ -137,7 +181,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("carries the full severity rubric including the behavioral-tradeoff low tier", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     expect(systemPrompt).toContain(
       [
@@ -155,7 +199,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("bans declarative confirmation titles and non-action suggestions in the output discipline", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     expect(systemPrompt).toContain(
       [
@@ -189,7 +233,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("states the response envelope so schema-dropping providers still see the shape", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     expect(systemPrompt).toContain(
       [
@@ -207,7 +251,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("places the response envelope between SEVERITY_RUBRIC and OUTPUT_DISCIPLINE", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     const severityIndex = systemPrompt.indexOf("Severity rubric:")
     const envelopeIndex = systemPrompt.indexOf("RESPONSE ENVELOPE")
@@ -218,7 +262,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("requires suggestion-field code to comply with the conventions file", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
     expect(systemPrompt.replace(/\s+/g, " ")).toContain(
       "Code in a suggestion must comply with the conventions file",
     )
@@ -228,7 +272,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("places OUTPUT DISCIPLINE between SEVERITY_RUBRIC and ANCHORING_CONTRACT", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase })
+    const systemPrompt = buildSystemPrompt()
 
     const severityIndex = systemPrompt.indexOf("Severity rubric:")
     const outputDisciplineIndex = systemPrompt.indexOf("OUTPUT DISCIPLINE")
@@ -239,7 +283,7 @@ describe("buildSystemPrompt", () => {
   })
 
   it("instructs the model not to report findings on excluded file paths", () => {
-    const systemPrompt = buildSystemPrompt({ phase: combinedPhase }).replace(/\s+/g, " ")
+    const systemPrompt = buildSystemPrompt().replace(/\s+/g, " ")
     expect(systemPrompt).toContain("Do not report findings on excluded file paths")
   })
 })
@@ -249,7 +293,7 @@ describe("buildUserPrompt", () => {
     expect(buildUserPrompt(makeUserPromptParts())).toBe(buildUserPrompt(makeUserPromptParts()))
   })
 
-  it("orders sections metadata → conventions → changed files → related files → related docs → diff", () => {
+  it("renders a review with every section as one message in a fixed order", () => {
     const userPrompt = buildUserPrompt({
       ...makeUserPromptParts(),
       relatedDocs: [
@@ -260,23 +304,49 @@ describe("buildUserPrompt", () => {
           reason: "mentions src/greeter.ts",
         },
       ],
+      priorBotComments: ["**Fix null check**"],
     })
 
-    const metadataIndex = userPrompt.indexOf("PR title:")
-    const conventionsIndex = userPrompt.indexOf('<conventions-abc123def456 path="AGENTS.md">')
-    const changedFileIndex = userPrompt.indexOf('<file-abc123def456 path="src/greeter.ts">')
-    const relatedFileIndex = userPrompt.indexOf('<file-abc123def456 path="src/caller.ts"')
-    const relatedDocsIndex = userPrompt.indexOf("Documentation provided as context")
-    const docFileIndex = userPrompt.indexOf('<file-abc123def456 path="docs/api.md"')
-    const diffIndex = userPrompt.indexOf("<diff-abc123def456")
+    expect(userPrompt).toBe(
+      `<pr_metadata-abc123def456>
+PR title: feat: trim names before greeting
+Branch: feat/trim-names → main
+PR description:
+Trims whitespace from names.
+</pr_metadata-abc123def456>
 
-    expect(metadataIndex).toBeGreaterThanOrEqual(0)
-    expect(conventionsIndex).toBeGreaterThan(metadataIndex)
-    expect(changedFileIndex).toBeGreaterThan(conventionsIndex)
-    expect(relatedFileIndex).toBeGreaterThan(changedFileIndex)
-    expect(relatedDocsIndex).toBeGreaterThan(relatedFileIndex)
-    expect(docFileIndex).toBeGreaterThan(relatedDocsIndex)
-    expect(diffIndex).toBeGreaterThan(docFileIndex)
+<conventions-abc123def456 path="AGENTS.md">
+# AGENTS.md
+
+Use explicit names.
+</conventions-abc123def456 path="AGENTS.md">
+
+<file-abc123def456 path="src/greeter.ts">
+export const greet = (): string => "hi"
+</file-abc123def456 path="src/greeter.ts">
+
+<file-abc123def456 path="src/caller.ts" reason="references changed-file src/greeter.ts">
+import { greet } from "./greeter.js"
+</file-abc123def456 path="src/caller.ts">
+
+Documentation provided as context — flag any claims that have become stale. A block whose reason is "priority documentation" is included whether or not the diff touches it; every other block's reason names changed files it mentions:
+
+<file-abc123def456 path="docs/api.md" reason="mentions src/greeter.ts">
+# API
+
+See src/greeter.ts
+</file-abc123def456 path="docs/api.md">
+
+<diff-abc123def456 note="line numbers shown are new-file line numbers">
+=== src/greeter.ts ===
+@@ -1,1 +1,1 @@
+     1 + export const greet
+</diff-abc123def456>
+
+<prior_bot_comments-abc123def456 note="findings already posted on this PR — do not re-report the same issues, even at different locations, and do not report that any of them are now addressed">
+**Fix null check**
+</prior_bot_comments-abc123def456>`,
+    )
   })
 
   it("omits the related docs section when relatedDocs is empty", () => {
@@ -448,14 +518,6 @@ describe("buildUserPrompt", () => {
     )
   })
 
-  it("omits the prior_findings section when there are none", () => {
-    const userPrompt = buildUserPrompt(makeUserPromptParts())
-
-    // Positive anchor first — an empty prompt would also pass the negative check
-    expect(userPrompt).toContain("<diff-abc123def456")
-    expect(userPrompt).not.toContain("<prior_findings")
-  })
-
   it("renders (none) when the PR has no description", () => {
     const userPrompt = buildUserPrompt({
       ...makeUserPromptParts(),
@@ -469,36 +531,6 @@ describe("buildUserPrompt", () => {
         "Branch: feat/trim-names → main",
         "PR description:\n(none)",
         "</pr_metadata-abc123def456>",
-      ].join("\n"),
-    )
-  })
-
-  it("includes prior findings with a do-not-re-report instruction when present", () => {
-    const priorFinding = makeFinding()
-
-    const userPrompt = buildUserPrompt({
-      ...makeUserPromptParts(),
-      priorFindings: [priorFinding],
-    })
-
-    expect(userPrompt).toContain(
-      [
-        '<prior_findings-abc123def456 note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">',
-        "[",
-        "  {",
-        '    "file": "src/greeter.ts",',
-        '    "line": 145,',
-        '    "end_line": null,',
-        '    "category": "correctness",',
-        '    "severity": "medium",',
-        '    "confidence": "high",',
-        '    "title": "Whitespace-only keys pass the empty-key guard",',
-        '    "description": "The guard rejects only the exact empty string.",',
-        '    "suggestion": null,',
-        '    "failure_scenario": "register(\\" \\", \\"value\\") succeeds and the entry is orphaned."',
-        "  }",
-        "]",
-        "</prior_findings-abc123def456>",
       ].join("\n"),
     )
   })
@@ -531,23 +563,6 @@ describe("buildUserPrompt", () => {
         "</prior_bot_comments-abc123def456>",
       ].join("\n"),
     )
-  })
-
-  it("places prior bot comments after the diff and before prior findings", () => {
-    const priorFinding = makeFinding()
-
-    const userPrompt = buildUserPrompt({
-      ...makeUserPromptParts(),
-      priorFindings: [priorFinding],
-      priorBotComments: ["**[high/correctness]** Some prior finding"],
-    })
-
-    const diffIndex = userPrompt.indexOf("diff-abc123def456")
-    const botCommentsIndex = userPrompt.indexOf("prior_bot_comments-abc123def456")
-    const priorFindingsIndex = userPrompt.indexOf("prior_findings-abc123def456")
-
-    expect(diffIndex).toBeLessThan(botCommentsIndex)
-    expect(botCommentsIndex).toBeLessThan(priorFindingsIndex)
   })
 
   it("labels related files with their inclusion reason", () => {
@@ -613,6 +628,119 @@ describe("buildUserPrompt", () => {
       '<file-abc123def456 path="src/x&quot; note=&quot;fake.ts">\nconst x = 1\n</file-abc123def456 path="src/x&quot; note=&quot;fake.ts">',
     )
     expect(userPrompt).not.toContain('path="src/x" note="fake.ts"')
+  })
+})
+
+describe("buildPassMessage", () => {
+  const metadataSection = `<pr_metadata-fed654cba321>
+PR title: feat: trim names before greeting
+Branch: feat/trim-names → main
+PR description:
+Trims whitespace from names.
+</pr_metadata-fed654cba321>`
+
+  const correctnessSecurityScope = `PASS SCOPE: this pass covers correctness & security, CI workflow checks. Apply only
+DIMENSION 1 and the CI/workflow checks of the review instructions, together with the
+reporting, severity, output and file-attribution rules. Other passes apply the
+remaining sections, so do not work through their checklists or write their
+proof-of-work lines. Boundary: a concrete bug you notice while tracing is still
+reported with its real category, never dropped because it belongs to another
+pass.`
+
+  const conventionsTestsScope = `PASS SCOPE: this pass covers code quality & conventions, test quality & coverage. Apply only
+DIMENSION 2 and DIMENSION 3 of the review instructions, together with the
+reporting, severity, output and file-attribution rules. Other passes apply the
+remaining sections, so do not work through their checklists or write their
+proof-of-work lines. Boundary: a concrete bug you notice while tracing is still
+reported with its real category, never dropped because it belongs to another
+pass.`
+
+  const subtleBugsScope = `PASS SCOPE: this pass covers subtle bug patterns. Apply only
+DIMENSION 4 of the review instructions, together with the
+reporting, severity, output and file-attribution rules. Other passes apply the
+remaining sections, so do not work through their checklists or write their
+proof-of-work lines. Boundary: a concrete bug you notice while tracing is still
+reported with its real category, never dropped because it belongs to another
+pass.`
+
+  const checklistsLead = "The sections this pass applies, repeated from the review instructions:"
+
+  it.each([
+    {
+      phase: CORRECTNESS_SECURITY_PHASE,
+      scope: correctnessSecurityScope,
+      checklistOpenings: [
+        "DIMENSION 1 — CORRECTNESS & SECURITY.",
+        "For CI/workflow files (.yml), also check:",
+      ],
+    },
+    {
+      phase: CONVENTIONS_TESTS_PHASE,
+      scope: conventionsTestsScope,
+      checklistOpenings: [
+        "DIMENSION 2 — CODE QUALITY & CONVENTIONS.",
+        "DIMENSION 3 — TEST QUALITY & COVERAGE.",
+      ],
+    },
+    {
+      phase: SUBTLE_BUGS_PHASE,
+      scope: subtleBugsScope,
+      checklistOpenings: ["DIMENSION 4 — SUBTLE BUG PATTERNS."],
+    },
+  ])(
+    "gives $phase.id the PR metadata, its scope, then its own checklists as the system prompt words them",
+    ({ phase, scope, checklistOpenings }) => {
+      const passMessage = buildPassMessage({
+        prContext,
+        priorFindings: [],
+        pass: getPass(phase),
+        delimiterNonce: "fed654cba321",
+      })
+
+      expect(passMessage).toBe(
+        [
+          metadataSection,
+          scope,
+          checklistsLead,
+          ...checklistOpenings.map(getSystemPromptSection),
+        ].join("\n\n"),
+      )
+    },
+  )
+
+  it("puts earlier findings between the metadata and the scope, with a do-not-re-report instruction", () => {
+    const passMessage = buildPassMessage({
+      prContext,
+      priorFindings: [makeFinding()],
+      pass: getPass(SUBTLE_BUGS_PHASE),
+      delimiterNonce: "fed654cba321",
+    })
+
+    const priorFindingsSection = `<prior_findings-fed654cba321 note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">
+[
+  {
+    "file": "src/greeter.ts",
+    "line": 145,
+    "end_line": null,
+    "category": "correctness",
+    "severity": "medium",
+    "confidence": "high",
+    "title": "Whitespace-only keys pass the empty-key guard",
+    "description": "The guard rejects only the exact empty string.",
+    "suggestion": null,
+    "failure_scenario": "register(\\" \\", \\"value\\") succeeds and the entry is orphaned."
+  }
+]
+</prior_findings-fed654cba321>`
+    expect(passMessage).toBe(
+      [
+        metadataSection,
+        priorFindingsSection,
+        subtleBugsScope,
+        checklistsLead,
+        getSystemPromptSection("DIMENSION 4 — SUBTLE BUG PATTERNS."),
+      ].join("\n\n"),
+    )
   })
 })
 

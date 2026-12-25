@@ -373,6 +373,27 @@ const requestParams = {
   fallbackModel: "deepseek/deepseek-v4.1-flash",
 }
 
+const splitPhase = { passMessage: "pass message", sessionId: "review-session" }
+
+const splitPhaseInput = [
+  { role: "user", content: "user prompt" },
+  { role: "user", content: "pass message" },
+]
+
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** The model, input and session of every review request sent, in order. A
+ *  request without a session shows null. */
+const getSentInputs = (stub: {
+  modelCalls: { request: ReviewRequest }[]
+}): { model: string; input: ReviewRequest["input"]; sessionId: string | null }[] => {
+  return stub.modelCalls.map(({ request }) => ({
+    model: request.model,
+    input: request.input,
+    sessionId: request.sessionId ?? null,
+  }))
+}
+
 describe("captured Responses fixtures", () => {
   it("the overflow and bad-key bodies build the SDK's error classes with their status and message", () => {
     const overflowError = makeBadRequestError(overflowErrorBody)
@@ -604,6 +625,58 @@ describe("requestReview", () => {
         },
         options: { retries: { strategy: "none" } },
       },
+    ])
+  })
+
+  it("sends a split phase's shared prompt and pass message as two user messages in the review's session", async () => {
+    const stub = makeClientStubs({ modelResults: [{ value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+    ])
+  })
+
+  it("retries a split phase in a session of its own and starts the fallback model in the review's session", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+      {
+        model: "z-ai/glm-5.3-flash",
+        input: splitPhaseInput,
+        sessionId: expect.stringMatching(UUID_PATTERN),
+      },
+      {
+        model: "deepseek/deepseek-v4.1-flash",
+        input: splitPhaseInput,
+        sessionId: "review-session",
+      },
+    ])
+  })
+
+  it("retries a combined review with the same input and no session", async () => {
+    const stub = makeClientStubs({
+      modelResults: [{ value: invalidJsonResult }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: "user prompt", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", input: "user prompt", sessionId: null },
     ])
   })
 
@@ -2656,6 +2729,34 @@ describe("requestReview through the real Agent SDK", () => {
         model: "z-ai/glm-5.3-flash",
         instructions: "system prompt",
         input: "user prompt",
+        max_output_tokens: 128_000,
+        text: {
+          format: {
+            type: "json_schema",
+            name: "review_response",
+            strict: true,
+            schema: reviewResponseJsonSchema,
+          },
+        },
+        service_tier: "auto",
+        store: false,
+        stream: true,
+      },
+    ])
+  })
+
+  it("puts a split phase's session id and both messages on the wire", async () => {
+    const realSdk = makeRealSdkAgent([makeStreamedWireResponse(parseAcceptedPayload())])
+    const { client, logger } = makeClient(realSdk)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(realSdk.sentBodies).toEqual([
+      {
+        model: "z-ai/glm-5.3-flash",
+        instructions: "system prompt",
+        input: splitPhaseInput,
+        session_id: "review-session",
         max_output_tokens: 128_000,
         text: {
           format: {

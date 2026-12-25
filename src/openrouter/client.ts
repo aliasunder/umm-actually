@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { OpenResponsesResult, PostModelCallPayload } from "@openrouter/agent"
 import { DateTime } from "luxon"
 import type { Logger } from "../logger.js"
@@ -51,7 +52,10 @@ export type StructuredReviewResult = {
 export type ReviewRequest = {
   model: string
   instructions: string
-  input: string
+  input: string | { role: "user"; content: string }[]
+  /** OpenRouter sends requests of one session to the provider that answered
+   *  the first, which is where their shared text is cached. */
+  sessionId?: string
   maxOutputTokens: number
   text: {
     format: {
@@ -96,6 +100,17 @@ export type ModelCallHooks = {
   PostModelCall: { handler: (report: PostModelCallPayload) => void }[]
 }
 
+/** What one phase of a split review sends besides the prompt its sibling
+ *  phases share. */
+export type SplitPhaseRequest = {
+  /** Sent as a second user message. A `:online` model's search results land
+   *  ahead of the last message, so the shared text before them stays the same
+   *  for every phase and can be read from cache. */
+  passMessage: string
+  /** The session every phase of the review shares. */
+  sessionId: string
+}
+
 export type OpenRouterClient = {
   /** Every line the request logs goes through `logger`, so props the caller
    *  binds to it tag all of them. A timed-out HTTP call can still settle
@@ -104,6 +119,9 @@ export type OpenRouterClient = {
     params: {
       systemPrompt: string
       userPrompt: string
+      /** Left out by a `combined` review, whose one call shares its prompt
+       *  with no other. */
+      splitPhase?: SplitPhaseRequest
       model: string
       fallbackModel: string | null
     },
@@ -311,20 +329,38 @@ const parseJsonOrNull = (text: string): { parsed: unknown } | null => {
   }
 }
 
+/** A model's first attempt joins the review's session. A retry gets its own,
+ *  because the shared one would return it to the provider that just failed. */
+const getAttemptSessionId = (sharedSessionId: string, modelAttemptNumber: number): string => {
+  return modelAttemptNumber === 1 ? sharedSessionId : randomUUID()
+}
+
 const buildReviewRequest = ({
   systemPrompt,
   userPrompt,
+  splitPhase,
   model,
+  modelAttemptNumber,
   maxOutputTokens,
 }: {
   systemPrompt: string
   userPrompt: string
+  splitPhase: SplitPhaseRequest | undefined
   model: string
+  modelAttemptNumber: number
   maxOutputTokens: number
 }): ReviewRequest => ({
   model,
   instructions: systemPrompt,
-  input: userPrompt,
+  ...(splitPhase
+    ? {
+        input: [
+          { role: "user", content: userPrompt },
+          { role: "user", content: splitPhase.passMessage },
+        ],
+        sessionId: getAttemptSessionId(splitPhase.sessionId, modelAttemptNumber),
+      }
+    : { input: userPrompt }),
   maxOutputTokens,
   text: {
     format: {
@@ -737,7 +773,7 @@ export const createOpenRouterClient = ({
   }
 
   const requestReview: OpenRouterClient["requestReview"] = async (
-    { systemPrompt, userPrompt, model, fallbackModel },
+    { systemPrompt, userPrompt, splitPhase, model, fallbackModel },
     logger,
   ) => {
     const modelLadder = fallbackModel === null ? [model] : [model, fallbackModel]
@@ -771,7 +807,14 @@ export const createOpenRouterClient = ({
       while (modelAttemptNumber <= MAX_ATTEMPTS_PER_MODEL) {
         ensureReviewTimeRemaining()
         const attemptResult = await attemptOnce(
-          buildReviewRequest({ systemPrompt, userPrompt, model: ladderModel, maxOutputTokens }),
+          buildReviewRequest({
+            systemPrompt,
+            userPrompt,
+            splitPhase,
+            model: ladderModel,
+            modelAttemptNumber,
+            maxOutputTokens,
+          }),
           logger,
         )
 

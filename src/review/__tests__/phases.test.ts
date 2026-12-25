@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-  buildPassScope,
   CI_WORKFLOW_CHECKS,
   DIMENSION_CODE_QUALITY,
   DIMENSION_CORRECTNESS_SECURITY,
@@ -10,51 +9,39 @@ import {
   resolveStages,
 } from "../phases.js"
 
-// Test-owned copies of the phase shapes: drift in a phase's id, section
-// order, or scope titles fails here rather than passing through the resolver.
-const expectedCombinedPhase = {
-  id: "combined",
-  instructionSections: [
-    DIMENSION_CORRECTNESS_SECURITY,
-    DIMENSION_CODE_QUALITY,
-    DIMENSION_TEST_QUALITY,
-    DIMENSION_SUBTLE_BUGS,
-    CI_WORKFLOW_CHECKS,
-    REPORTING_RULES,
-  ],
-}
+// Test-owned copies of the phase shapes: drift in a phase's id, subjects or
+// checklists fails here rather than passing through the resolver.
+const expectedCombinedPhase = { id: "combined", pass: null }
 
 const expectedCorrectnessSecurityPhase = {
   id: "correctness-security",
-  instructionSections: [
-    buildPassScope(["correctness & security", "CI workflow checks"]),
-    DIMENSION_CORRECTNESS_SECURITY,
-    CI_WORKFLOW_CHECKS,
-    REPORTING_RULES,
-  ],
+  pass: {
+    subjects: ["correctness & security", "CI workflow checks"],
+    sectionNames: ["DIMENSION 1", "the CI/workflow checks"],
+    checklists: [DIMENSION_CORRECTNESS_SECURITY, CI_WORKFLOW_CHECKS],
+  },
 }
 
 const expectedConventionsTestsPhase = {
   id: "conventions-tests",
-  instructionSections: [
-    buildPassScope(["code quality & conventions", "test quality & coverage"]),
-    DIMENSION_CODE_QUALITY,
-    DIMENSION_TEST_QUALITY,
-    REPORTING_RULES,
-  ],
+  pass: {
+    subjects: ["code quality & conventions", "test quality & coverage"],
+    sectionNames: ["DIMENSION 2", "DIMENSION 3"],
+    checklists: [DIMENSION_CODE_QUALITY, DIMENSION_TEST_QUALITY],
+  },
 }
 
 const expectedSubtleBugsPhase = {
   id: "subtle-bugs",
-  instructionSections: [
-    buildPassScope(["subtle bug patterns"]),
-    DIMENSION_SUBTLE_BUGS,
-    REPORTING_RULES,
-  ],
+  pass: {
+    subjects: ["subtle bug patterns"],
+    sectionNames: ["DIMENSION 4"],
+    checklists: [DIMENSION_SUBTLE_BUGS],
+  },
 }
 
 describe("resolveStages", () => {
-  it("resolves combined to one stage of one phase carrying all four dimensions plus CI checks and reporting rules", () => {
+  it("resolves combined to one stage of one phase that covers the whole review", () => {
     expect(resolveStages("combined")).toEqual([[expectedCombinedPhase]])
   })
 
@@ -77,19 +64,6 @@ describe("resolveStages", () => {
       new Error(
         'unknown phases value "correctness,tests" — valid: combined | parallel | sequential',
       ),
-    )
-  })
-})
-
-describe("buildPassScope", () => {
-  it("names the covered dimensions and keeps the cross-pass bug boundary", () => {
-    expect(buildPassScope(["code quality & conventions", "test quality & coverage"])).toBe(
-      [
-        "PASS SCOPE: this pass covers code quality & conventions, test quality & coverage. Other passes",
-        "cover the remaining dimensions; spend your analysis on these. Boundary: a",
-        "concrete bug you notice while tracing is still reported with its real",
-        "category, never dropped because it belongs to another pass.",
-      ].join("\n"),
     )
   })
 })
