@@ -37,7 +37,12 @@ const badKeyErrorBody = readJsonFixture("openrouter.responses-bad-key-body.json"
 
 /** The generation id and usage the accepted wire payload carries. */
 const ACCEPTED_GENERATION_ID = "gen-1794440085-n7DSIWy7fBrBUcqMEvla"
-const ACCEPTED_USAGE = { promptTokens: 54, completionTokens: 102, costUsd: 0.000021036 }
+const ACCEPTED_USAGE = {
+  promptTokens: 54,
+  cachedPromptTokens: 0,
+  completionTokens: 102,
+  costUsd: 0.000021036,
+}
 
 /** The review JSON in the accepted wire payload's message text, parsed. */
 const acceptedReview = {
@@ -142,6 +147,15 @@ const makeNoCostResult = (): ModelCallResult => {
 /** The accepted payload with no usage block at all. */
 const makeNoUsageResult = (): ModelCallResult => {
   return toModelCallResult({ ...parseAcceptedPayload(), usage: null })
+}
+
+/** The accepted payload with 48 of its 54 prompt tokens read from the cache. */
+const makeCachedPromptResult = (): ModelCallResult => {
+  const { usage, ...payload } = parseAcceptedPayload()
+  return toModelCallResult({
+    ...payload,
+    usage: { ...usage, input_tokens_details: { cached_tokens: 48 } },
+  })
 }
 
 /** The accepted payload with only its reasoning item, so the SDK extracts no text. */
@@ -427,6 +441,7 @@ describe("requestReview", () => {
                   model: requestParams.model,
                   outcome: "api_error",
                   promptTokens: null,
+                  cachedPromptTokens: null,
                   completionTokens: null,
                   costUsd: null,
                   durationMs: null,
@@ -438,6 +453,7 @@ describe("requestReview", () => {
             model: rung === "primary" ? requestParams.model : requestParams.fallbackModel,
             outcome: "timeout",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
@@ -598,6 +614,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "accepted",
           promptTokens: 54,
+          cachedPromptTokens: 0,
           completionTokens: 102,
           costUsd: 0.000021036,
           durationMs: STUB_CALL_DURATION_MS,
@@ -660,6 +677,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "invalid_json",
         promptTokens: 54,
+        cachedPromptTokens: 0,
         completionTokens: 102,
         costUsd: 0.000021036,
         durationMs: STUB_CALL_DURATION_MS,
@@ -669,6 +687,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "accepted",
         promptTokens: 54,
+        cachedPromptTokens: 0,
         completionTokens: 102,
         costUsd: 0.000021036,
         durationMs: STUB_CALL_DURATION_MS,
@@ -700,6 +719,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "accepted",
         promptTokens: 54,
+        cachedPromptTokens: 0,
         completionTokens: 102,
         costUsd: 0.000021036,
         durationMs: STUB_CALL_DURATION_MS,
@@ -769,6 +789,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "empty_content",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -865,6 +886,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1074,6 +1096,7 @@ describe("requestReview", () => {
       model: "z-ai/glm-5.3-flash",
       outcome: "schema_mismatch",
       promptTokens: 54,
+      cachedPromptTokens: 0,
       completionTokens: 102,
       costUsd: 0.000021036,
       durationMs: STUB_CALL_DURATION_MS,
@@ -1087,6 +1110,7 @@ describe("requestReview", () => {
         model: "deepseek/deepseek-v4.1-flash",
         outcome: "accepted",
         promptTokens: 54,
+        cachedPromptTokens: 0,
         completionTokens: 102,
         costUsd: 0.000021036,
         durationMs: STUB_CALL_DURATION_MS,
@@ -1112,6 +1136,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1144,6 +1169,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1176,6 +1202,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1218,6 +1245,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1309,6 +1337,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "timeout",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1318,6 +1347,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "timeout",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1378,6 +1408,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "timeout",
           promptTokens: null,
+          cachedPromptTokens: null,
           completionTokens: null,
           costUsd: null,
           durationMs: null,
@@ -1387,6 +1418,7 @@ describe("requestReview", () => {
           model: "deepseek/deepseek-v4.1-flash",
           outcome: "accepted",
           promptTokens: 54,
+          cachedPromptTokens: 0,
           completionTokens: 102,
           costUsd: 0.000021036,
           durationMs: STUB_CALL_DURATION_MS,
@@ -1611,6 +1643,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "timeout",
           promptTokens: null,
+          cachedPromptTokens: null,
           completionTokens: null,
           costUsd: null,
           durationMs: null,
@@ -1620,6 +1653,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "accepted",
           promptTokens: 54,
+          cachedPromptTokens: 0,
           completionTokens: 102,
           costUsd: 0.000021036,
           durationMs: STUB_CALL_DURATION_MS,
@@ -1667,6 +1701,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "timeout",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1676,6 +1711,7 @@ describe("requestReview", () => {
               model: "deepseek/deepseek-v4.1-flash",
               outcome: "timeout",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1685,6 +1721,7 @@ describe("requestReview", () => {
               model: "deepseek/deepseek-v4.1-flash",
               outcome: "timeout",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1777,6 +1814,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "api_error",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1786,6 +1824,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "api_error",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -1820,6 +1859,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1852,6 +1892,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -1861,6 +1902,7 @@ describe("requestReview", () => {
         model: "deepseek/deepseek-v4.1-flash",
         outcome: "accepted",
         promptTokens: 54,
+        cachedPromptTokens: 0,
         completionTokens: 102,
         costUsd: 0.000021036,
         durationMs: STUB_CALL_DURATION_MS,
@@ -1893,6 +1935,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "api_error",
           promptTokens: null,
+          cachedPromptTokens: null,
           completionTokens: null,
           costUsd: null,
           durationMs: null,
@@ -1903,6 +1946,7 @@ describe("requestReview", () => {
           model: "z-ai/glm-5.3-flash",
           outcome: "accepted",
           promptTokens: 54,
+          cachedPromptTokens: 0,
           completionTokens: 102,
           costUsd: 0.000021036,
           durationMs: STUB_CALL_DURATION_MS,
@@ -2080,6 +2124,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -2113,6 +2158,7 @@ describe("requestReview", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "api_error",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
@@ -2141,6 +2187,7 @@ describe("requestReview", () => {
               model: "z-ai/glm-5.3-flash",
               outcome: "api_error",
               promptTokens: null,
+              cachedPromptTokens: null,
               completionTokens: null,
               costUsd: null,
               durationMs: null,
@@ -2171,6 +2218,7 @@ describe("requestReview", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "api_error",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
@@ -2180,6 +2228,7 @@ describe("requestReview", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "api_error",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
@@ -2211,6 +2260,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -2220,6 +2270,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -2245,6 +2296,7 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,
@@ -2273,6 +2325,7 @@ describe("requestReview", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "invalid_json",
             promptTokens: 54,
+            cachedPromptTokens: 0,
             completionTokens: 102,
             costUsd: 0.000021036,
             durationMs: STUB_CALL_DURATION_MS,
@@ -2282,6 +2335,7 @@ describe("requestReview", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "invalid_json",
             promptTokens: 54,
+            cachedPromptTokens: 0,
             completionTokens: 102,
             costUsd: 0.000021036,
             durationMs: STUB_CALL_DURATION_MS,
@@ -2291,6 +2345,7 @@ describe("requestReview", () => {
             model: "deepseek/deepseek-v4.1-flash",
             outcome: "invalid_json",
             promptTokens: 54,
+            cachedPromptTokens: 0,
             completionTokens: 102,
             costUsd: 0.000021036,
             durationMs: STUB_CALL_DURATION_MS,
@@ -2300,6 +2355,7 @@ describe("requestReview", () => {
             model: "deepseek/deepseek-v4.1-flash",
             outcome: "invalid_json",
             promptTokens: 54,
+            cachedPromptTokens: 0,
             completionTokens: 102,
             costUsd: 0.000021036,
             durationMs: STUB_CALL_DURATION_MS,
@@ -2325,8 +2381,60 @@ describe("requestReview", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "accepted",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
+        durationMs: STUB_CALL_DURATION_MS,
+        errorSummary: null,
+      },
+    ])
+  })
+
+  it("records the prompt tokens an accepted response read from the cache", async () => {
+    const stub = makeClientStubs({ modelResults: [{ value: makeCachedPromptResult() }] })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts).toEqual([
+      {
+        model: "z-ai/glm-5.3-flash",
+        outcome: "accepted",
+        ...ACCEPTED_USAGE,
+        cachedPromptTokens: 48,
+        durationMs: STUB_CALL_DURATION_MS,
+        errorSummary: null,
+      },
+    ])
+  })
+
+  it("records the prompt tokens a completed call read from the cache when the SDK rejects its final response", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        {
+          error: new Error("Invalid final response: missing required fields: output"),
+          completedResponse: makeCachedPromptResult().response,
+        },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts).toEqual([
+      {
+        model: "z-ai/glm-5.3-flash",
+        outcome: "api_error",
+        ...ACCEPTED_USAGE,
+        cachedPromptTokens: 48,
+        durationMs: STUB_CALL_DURATION_MS,
+        errorSummary: "Invalid final response: missing required fields: output",
+      },
+      {
+        model: "z-ai/glm-5.3-flash",
+        outcome: "accepted",
+        ...ACCEPTED_USAGE,
         durationMs: STUB_CALL_DURATION_MS,
         errorSummary: null,
       },
@@ -2550,6 +2658,7 @@ describe("requestReview through the real Agent SDK", () => {
             model: "z-ai/glm-5.3-flash",
             outcome: "api_error",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
@@ -2576,6 +2685,7 @@ describe("requestReview through the real Agent SDK", () => {
         model: "z-ai/glm-5.3-flash",
         outcome: "api_error",
         promptTokens: null,
+        cachedPromptTokens: null,
         completionTokens: null,
         costUsd: null,
         durationMs: null,

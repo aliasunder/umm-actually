@@ -341,6 +341,7 @@ describe("runStages", () => {
               model: "model/a",
               outcome: "accepted",
               promptTokens: 1,
+              cachedPromptTokens: 0,
               completionTokens: 1,
               costUsd: null,
               durationMs: 1,
