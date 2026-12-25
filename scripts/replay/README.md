@@ -31,8 +31,8 @@ can end higher, because a case that has started still runs under every
 configuration and a call that timed out records no cost.
 
 - **To compare two models or settings,** list two configurations. The first is
-  the "before" side. Run folders passed with `--results` count
-  ahead of the list, in the order given.
+  the "before" side. Run folders passed with `--results` count ahead of the
+  list, in the order given.
 - **To repeat a configuration,** list it twice under the same name.
 - **To run it with the repository's key,** start the Replay workflow on the
   branch and download its `replay-results` artifact. The workflow has no claims,
@@ -53,26 +53,12 @@ To compare a prompt change, replay the same inputs on both versions:
 
 ## Reading the comparison
 
-The `--out` folder holds `comparison.md` and one folder per run, named
-`<configuration>-run-<number>`, which is what `--results` takes. `comparison.md`
-has a table of the runs, a verdict under "Changes" when claims were passed, and
-what each run found by phase, severity and case. Each run folder has one JSON
-file per case with each finding's full text.
+`comparison.md` has a table of the runs, a verdict under "Changes" when claims
+were passed, and what each run found by phase, severity and case.
 
-- **Judge the unjudged findings first,** on both sides, against the code at the
-  reviewed commit, because the verdict counts judged claims only. Record each one
-  in the claims file, then compare the run folders again with `--results`.
-  - When a finding repeats a known claim in new words, add its title and
-    description to that claim's `otherWordings`.
-  - When a finding is new, add it as a claim, `foundIn` the configurations that
-    reported it (`before`, not `before-run-1`).
-- **Read the matches too** before a decision rests on them. The command decides
-  that a finding repeats a claim from the words they share, which can mislead. A
-  match marked "ambiguous" had a second candidate claim with another label.
-- **"change"** means two identical configurations would differ this much in fewer
-  than 1 comparison in 20. At least six reviews must have moved: the two sides
-  reproduced a different number of their claims. A review that moved in two pairs
-  of runs counts twice.
-- **"no change shown"** can still hide a change. Two identical runs share only
-  about half of their valid findings, so one pair of runs shows only a large
-  effect. To see a smaller one, add more runs of each configuration.
+- **Judge the unjudged findings first,** on both sides, and add each one to the
+  claims file. Then compare the run folders again.
+- **"change"** means two identical configurations would differ this much in
+  fewer than 1 comparison in 20.
+- **"no change shown"** can still hide a change. One pair of runs shows only a
+  large effect. To see a smaller one, add more runs of each configuration.
