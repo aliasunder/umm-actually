@@ -3,8 +3,7 @@
 <!-- distilled from vault Reference/code-standards-* on 2026-11-03; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
 
 Conventions for everyone who changes umm-actually, agents and people alike.
-Edit this file by hand when a convention changes; the stamp above records the
-last refresh from the shared standards notes, and a refresh keeps hand edits.
+Edit this file by hand when a convention changes.
 
 ## What this project is
 
@@ -30,11 +29,11 @@ src/
   config.ts                # action inputs → validated ActionConfig
   logger.ts                # structured JSON logger — levels, child contexts, lazy props
   github/                  # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/              # OpenRouter I/O: review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder (up to two attempts per model, then the fallback_model input), cost summary
-  diff/                    # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap: at most 2 "*" per path segment so matching cannot backtrack for minutes)
+  openrouter/              # OpenRouter I/O: review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
+  diff/                    # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
   context/                 # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
-  review/                  # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch (defined under Review instruction authoring), prompt, non-finding filter and unknown-file filter (README sections of those names), cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
-  orchestrate.ts           # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs — fully testable with stub clients
+  review/                  # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
+  orchestrate.ts           # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
 ```
 
 ## Module layering
@@ -55,12 +54,11 @@ by `@openrouter/agent`; the tests take Responses result and error shapes and
 the `HTTPClient` fetcher from it), or `parse-diff` already do.
 Before writing any parsing or validation helper, check the SDK's utility
 surface first: `@actions/core` ships `getBooleanInput` (strict YAML 1.2
-booleans), which replaced a hand-rolled boolean-string Zod transform here.
+booleans).
 Values an SDK util already parses arrive pre-parsed in `RawInputs` (the type
 in `config.ts`, built by `collectRawInputs` in `main.ts`). Our own validation
-rules live in `config.ts`; that is not a reason to reimplement the platform's
-parsing. Zod validates the things that are genuinely ours: LLM structured
-output and action config.
+rules live in `config.ts`. Zod validates the things that are genuinely ours:
+LLM structured output and action config.
 
 Types are colocated with the code that uses them — no standalone types
 files. Prefer SDK-provided types over redefining shapes.
@@ -205,8 +203,7 @@ files. Prefer SDK-provided types over redefining shapes.
   either a decision several callers share or a standalone primitive
   describable without naming a caller.
 - When config switches multiply, list them in a declarative registry and
-  combine one predicate per switch with AND, never per-flag branching. A
-  new switch adds one predicate.
+  combine one predicate per switch with AND, never per-flag branching.
 - Extract multi-step `.map()`/`.reduce()` callbacks into named functions
   when they nest chains or build intermediates. For assembling an array,
   conditional spreads and `.filter(Boolean)` are both fine — pick whichever
@@ -282,18 +279,17 @@ files. Prefer SDK-provided types over redefining shapes.
   equality** (when production and test read the same source, both being
   `undefined` passes — set a predictable value and assert it exactly;
   `expect.any(String)` still matches `""`).
-- Deterministic error messages get exact assertions, ordered results get a
-  positional `toEqual`, and objects are matched whole, not with
-  `objectContaining`. A string passed to `toThrow` matches any message that
-  contains it; pass `new Error(message)`, which Vitest compares whole. A
-  looser neighboring test is never the standard: write the new test to this
-  bar, fix loose siblings in a test file the PR already edits as a separate
-  test-only commit, and note loose tests in files the PR does not touch as
-  follow-up work.
+- Deterministic error messages get exact assertions, ordered results get one
+  positional `toEqual` (never `toHaveLength(1)` plus index-based checks), and
+  objects are matched whole, not with `objectContaining`. A string passed to
+  `toThrow` matches any message that contains it; pass `new Error(message)`,
+  which Vitest compares whole. A looser neighboring test is never the
+  standard: write the new test to this bar, fix loose siblings in a test file
+  the PR already edits as a separate test-only commit, and note loose tests in
+  files the PR does not touch as follow-up work.
 - A drift-catching test owns its expected value. Define the expected prompt
   text or default in the test file and never import the production
-  constant. Extract a shared test-file constant only when several tests need
-  the same expected value.
+  constant.
 - Assert stub interactions with `toHaveBeenCalledTimes(1)` +
   `toHaveBeenCalledWith(exactArgs)`, not `mock.calls[i][j]` readback. Derive
   an expected value (a resolved path, a URL) in the test with the same
@@ -336,8 +332,6 @@ files. Prefer SDK-provided types over redefining shapes.
   runs `run:` steps with errexit, so use `if/then/fi` over `[ test ] && cmd`.
 - When unsure a test can fail for the right reason, mutate the production
   code and watch it fail — for that specific reason.
-- Never decompose a result into `toHaveLength(1)` plus index-based checks;
-  assert one `toEqual` on the mapped result.
 - Filter tests seed data both inside AND outside the filter — exclusion
   is half the behavior.
 - Stub SDK clients are plain objects injected through factories — no HTTP
@@ -347,7 +341,6 @@ files. Prefer SDK-provided types over redefining shapes.
   `vi.mock(path, { spy: true })` keeps the real implementation while one
   test overrides an export and restores it with `mockRestore()`, because
   `vi.restoreAllMocks` skips automocked exports.
-- Fixtures live in `fixtures/` and are shared across test files.
 
 ## Logging & observability
 
@@ -464,9 +457,8 @@ phase starts up to 20 seconds ahead of the others, so the provider can cache
 the text they all send. Stages run in order, and each later stage sees the
 earlier stages' findings.
 `combined` = 1 stage, 1 phase; `parallel` = 1 stage, 3 phases;
-`sequential` = 3 stages, 3 phases (1 each). The dispatch stack is
-`runStages` → `runStage` → `runPhase` in `src/review/run-stages.ts`;
-cross-phase finding collapse lives in `src/review/merge-phase-findings.ts`.
+`sequential` = 3 stages, 3 phases (1 each). The code is in
+`src/review/run-stages.ts` and `src/review/merge-phase-findings.ts`.
 
 **What each call sends:** every phase of a review sends the same system prompt
 and the same first message, so the provider can read them from its cache.
@@ -506,16 +498,14 @@ element is here because its absence measurably cost findings in live runs:
   runs, grep, or repository access beyond the prompt context.
 - **Drift-guard the load-bearing rules.** Each rule that matters gets an
   assertion in the test file of the module that holds it, `phases.test.ts` or
-  `prompt.test.ts` in `src/review/__tests__/` (test-owned strings), so
-  accidental removal fails the suite. Assert a new or changed rule whole when
-  part of it tells the model to leave a finding out (a boundary, an exemption,
-  "emit no finding"). For any other rule in `phases.test.ts`, a targeted,
-  whitespace-normalized fragment is enough.
+  `prompt.test.ts` in `src/review/__tests__/` (test-owned strings). Assert a
+  new or changed rule whole when part of it tells the model to leave a finding
+  out (a boundary, an exemption, "emit no finding"). For any other rule in
+  `phases.test.ts`, a targeted, whitespace-normalized fragment is enough.
 - **Validate live with a planted finding.** Before trusting a new check,
-  plant a violation it should catch on a PR (the Self Review workflow,
-  `.github/workflows/self_review.yml`, reviews each PR with the action built
-  from that branch, so the PR's own instructions review it), verify the
-  catch, then revert the plant.
+  plant a violation it should catch on a PR (the Self Review workflow reviews
+  each PR with the action built from its own branch), verify the catch, then
+  revert the plant.
 - **Check against main when a rule leaves findings out.** Plant one false
   alarm the rule must drop and one real violation it must keep. Put the same
   plants on a PR cut from main, so main's instructions review them. The test
