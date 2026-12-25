@@ -736,43 +736,44 @@ describe("requestReview", () => {
   })
 
   it.each([
-    { label: "a blank analysis", analysis: " " },
-    { label: "an analysis of 19 characters", analysis: "a.ts: nothing wrong" },
-  ])(
-    "records a review with no findings and $label as empty_content, then retries",
-    async ({ analysis }) => {
-      const stub = makeClientStubs({
-        modelResults: [
-          { value: makeReviewResult({ analysis, findings: [] }) },
-          { value: acceptedResult },
-        ],
-      })
-      const { client, logger } = makeClient(stub)
-
-      const result = await client.requestReview(requestParams, logger)
-
-      expect(result).toEqual({
-        review: acceptedReview,
-        modelUsed: "z-ai/glm-5.3-flash",
-        attempts: [
-          {
-            model: "z-ai/glm-5.3-flash",
-            outcome: "empty_content",
-            ...ACCEPTED_USAGE,
-            durationMs: STUB_CALL_DURATION_MS,
-            errorSummary: "review has no findings and no account of what was checked",
-          },
-          {
-            model: "z-ai/glm-5.3-flash",
-            outcome: "accepted",
-            ...ACCEPTED_USAGE,
-            durationMs: STUB_CALL_DURATION_MS,
-            errorSummary: null,
-          },
-        ],
-      })
+    { label: "no findings and a blank analysis", review: { analysis: " ", findings: [] } },
+    {
+      label: "no findings and an analysis of 19 characters",
+      review: { analysis: "a.ts: nothing wrong", findings: [] },
     },
-  )
+    {
+      label: "only a non-finding and a blank analysis",
+      review: { analysis: "", findings: [makeFinding({ title: "N/A — nothing to report" })] },
+    },
+  ])("records a review with $label as empty_content, then retries", async ({ review }) => {
+    const stub = makeClientStubs({
+      modelResults: [{ value: makeReviewResult(review) }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result).toEqual({
+      review: acceptedReview,
+      modelUsed: "z-ai/glm-5.3-flash",
+      attempts: [
+        {
+          model: "z-ai/glm-5.3-flash",
+          outcome: "empty_content",
+          ...ACCEPTED_USAGE,
+          durationMs: STUB_CALL_DURATION_MS,
+          errorSummary: "review has no findings and no account of what was checked",
+        },
+        {
+          model: "z-ai/glm-5.3-flash",
+          outcome: "accepted",
+          ...ACCEPTED_USAGE,
+          durationMs: STUB_CALL_DURATION_MS,
+          errorSummary: null,
+        },
+      ],
+    })
+  })
 
   it("fails the request when every attempt returns a blank review", async () => {
     const blankReview = { value: makeReviewResult({ analysis: "", findings: [] }) }
