@@ -59,12 +59,11 @@ The `--out` folder holds one folder per run, named
 when claims were passed, and what each run found by phase, severity and case.
 
 - **Judge the unjudged findings first,** on both sides, against the code at the
-  reviewed commit. Record each in the claims file, then compare again with
-  `--results`.
+  reviewed commit. Record each, then compare the run folders again.
   - If it repeats a known claim, add its title and description to that claim's
     `otherWordings`.
-  - If it is new, add it as a claim, `foundIn` the configurations that reported
-    it (`before`, not `before-run-1`).
+  - If it is new, add a claim, `foundIn` the configurations that reported it
+    (`before`, not `before-run-1`).
 - **Read the matches too** before a decision rests on them. The command decides
   that a finding repeats a claim from the words they share, which can mislead. A
   match marked "ambiguous" had a second candidate claim with another label.
