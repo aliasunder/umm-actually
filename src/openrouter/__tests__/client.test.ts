@@ -15,7 +15,8 @@ import {
 import { describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import { createTestLogger, logsWithMessage } from "../../__tests__/test-logger.js"
-import { reviewResponseJsonSchema } from "../../review/finding.js"
+import { makeFinding } from "../../review/__tests__/make-finding.js"
+import { reviewResponseJsonSchema, type ReviewResponse } from "../../review/finding.js"
 import {
   createOpenRouterClient,
   ReviewRequestError,
@@ -157,6 +158,12 @@ const makeCachedPromptResult = (): ModelCallResult => {
     usage: { ...usage, input_tokens_details: { cached_tokens: 48 } },
   })
 }
+
+/** The accepted response with the given review as its message text. */
+const makeReviewResult = (review: ReviewResponse): ModelCallResult => ({
+  ...acceptedResult,
+  text: JSON.stringify(review),
+})
 
 /** The accepted payload with only its reasoning item, so the SDK extracts no text. */
 const makeReasoningOnlyPayload = (): z.infer<typeof acceptedPayloadSchema> => {
@@ -726,6 +733,99 @@ describe("requestReview", () => {
         errorSummary: null,
       },
     ])
+  })
+
+  it.each([
+    { label: "a blank analysis", analysis: " " },
+    { label: "an analysis of 19 characters", analysis: "a.ts: nothing wrong" },
+  ])(
+    "records a review with no findings and $label as empty_content, then retries",
+    async ({ analysis }) => {
+      const stub = makeClientStubs({
+        modelResults: [
+          { value: makeReviewResult({ analysis, findings: [] }) },
+          { value: acceptedResult },
+        ],
+      })
+      const { client, logger } = makeClient(stub)
+
+      const result = await client.requestReview(requestParams, logger)
+
+      expect(result).toEqual({
+        review: acceptedReview,
+        modelUsed: "z-ai/glm-5.3-flash",
+        attempts: [
+          {
+            model: "z-ai/glm-5.3-flash",
+            outcome: "empty_content",
+            ...ACCEPTED_USAGE,
+            durationMs: STUB_CALL_DURATION_MS,
+            errorSummary: "review has no findings and a blank analysis",
+          },
+          {
+            model: "z-ai/glm-5.3-flash",
+            outcome: "accepted",
+            ...ACCEPTED_USAGE,
+            durationMs: STUB_CALL_DURATION_MS,
+            errorSummary: null,
+          },
+        ],
+      })
+    },
+  )
+
+  it("fails the request when every attempt returns a blank review", async () => {
+    const blankReview = { value: makeReviewResult({ analysis: "", findings: [] }) }
+    const stub = makeClientStubs({ modelResults: [blankReview, blankReview] })
+    const { client, logger } = makeClient(stub)
+    const blankAttempt = {
+      model: "z-ai/glm-5.3-flash",
+      outcome: "empty_content" as const,
+      ...ACCEPTED_USAGE,
+      durationMs: STUB_CALL_DURATION_MS,
+      errorSummary: "review has no findings and a blank analysis",
+    }
+
+    await expect(
+      client.requestReview({ ...requestParams, fallbackModel: null }, logger),
+    ).rejects.toThrow(
+      new ReviewRequestError({
+        message:
+          "review request failed after 2 attempt(s): z-ai/glm-5.3-flash: empty_content (review has no findings and a blank analysis); z-ai/glm-5.3-flash: empty_content (review has no findings and a blank analysis)",
+        attempts: [blankAttempt, blankAttempt],
+        keyRejected: false,
+      }),
+    )
+  })
+
+  it.each([
+    {
+      label: "no findings and an analysis of exactly 20 characters",
+      review: { analysis: "a.ts: nothing wrong.", findings: [] },
+    },
+    {
+      label: "a finding beside a blank analysis",
+      review: { analysis: "", findings: [makeFinding()] },
+    },
+  ])("accepts a review with $label on the first attempt", async ({ review }) => {
+    const stub = makeClientStubs({ modelResults: [{ value: makeReviewResult(review) }] })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result).toEqual({
+      review,
+      modelUsed: "z-ai/glm-5.3-flash",
+      attempts: [
+        {
+          model: "z-ai/glm-5.3-flash",
+          outcome: "accepted",
+          ...ACCEPTED_USAGE,
+          durationMs: STUB_CALL_DURATION_MS,
+          errorSummary: null,
+        },
+      ],
+    })
   })
 
   it("records the SDK's empty-output rejection as a billed empty_content attempt and logs its generation id", async () => {

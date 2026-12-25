@@ -508,6 +508,17 @@ const attemptFromRejection = ({
   }
 }
 
+/** The fewest characters in the `analysis` of a real review. The prompt asks for
+ *  a line about each changed file, so even one file's line is longer. */
+const MIN_ANALYSIS_CHARACTERS = 20
+
+/** A model can spend its whole output on reasoning and then send a well-formed
+ *  review that says nothing. Accepted, it would report a clean pass over code
+ *  the model gave no account of. */
+const isBlankReview = (review: ReviewResponse): boolean => {
+  return review.findings.length === 0 && review.analysis.trim().length < MIN_ANALYSIS_CHARACTERS
+}
+
 /** The attempt a resolved SDK call records: accepted, or failed with the
  *  outcome that names why its text is not a review. */
 const attemptFromResponse = ({
@@ -579,6 +590,10 @@ const attemptFromResponse = ({
         ? `schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`
         : "response JSON does not match the review schema",
     )
+  }
+
+  if (isBlankReview(parsedReview.data)) {
+    return failedValidation("empty_content", "review has no findings and a blank analysis")
   }
 
   return {
