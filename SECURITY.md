@@ -16,12 +16,20 @@ review. The attack surface this repository owns:
 
 ## Data flow — know what leaves GitHub
 
-By design, the action sends the PR's title, description and diff, changed-file
-contents, related-file contents, and the repo's conventions file to the model
-you configure via OpenRouter. With a model slug that ends in `:online`,
-OpenRouter also runs a web search, so a search engine receives a query built
-from part of that content. Do not run it on repositories whose code must not be
-shared with a third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
+By design, the action sends this content to the model you configure via
+OpenRouter:
+
+- the PR's title, description, branch names and diff
+- the changed files, and files that import or mention them
+- the repo's conventions file, and the `priority_docs` files (`README.md` by
+  default)
+- the action's own earlier comments on the PR
+
+With a model slug that ends in `:online`, OpenRouter also runs a web search, so
+a search engine receives a query built from part of that content.
+
+Do not run the action on repositories whose code must not be shared with a
+third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
 and your chosen provider's data retention terms.
 
 ## Untrusted input
