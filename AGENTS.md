@@ -503,8 +503,8 @@ element is here because its absence measurably cost findings in live runs:
   out (a boundary, an exemption, "emit no finding"). For any other rule in
   `phases.test.ts`, a targeted, whitespace-normalized fragment is enough.
 - **Validate live with a planted finding.** Before trusting a new check,
-  plant a violation it should catch on a PR (the Self Review workflow reviews
-  each PR with the action built from its own branch), verify the catch, then
+  plant a violation it should catch on a PR by the repository owner (Self
+  Review runs the action built from the PR's branch), verify the catch, then
   revert the plant.
 - **Check against main when a rule leaves findings out.** Plant one false
   alarm the rule must drop and one real violation it must keep. Put the same

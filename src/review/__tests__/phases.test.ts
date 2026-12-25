@@ -246,15 +246,15 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 })
 
 describe("CI_WORKFLOW_CHECKS", () => {
-  it("names the contexts an if: condition cannot read, and the one a step can", () => {
+  it("names the contexts an if: condition cannot read, and lets a step's if: read env", () => {
     expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
-      "- if: conditions reference only available contexts: never secrets, and never env in a job-level if:. A step's if: can read its own env.",
+      "- if: conditions reference only available contexts: never secrets, and never env in a job-level if:. A step's if: can read env, its own included.",
     )
   })
 
   it("flags a false test that ends a script or function under bash -e", () => {
     expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
-      '- run: blocks survive bash -e — a false "[ test ] && cmd" ending a script or function fails the step; use if/then/fi.',
+      '- run: blocks survive bash -e — a false "[ test ] && cmd" fails the step when it ends the script or a function called as its own command; use if/then/fi.',
     )
   })
 })
@@ -288,7 +288,7 @@ describe("REPORTING_RULES", () => {
     const expectedMissingClaimRule = [
       "- Missing is a claim to check: before you report that a case has no test, that a document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
       "For a test, that is an assertion about the same case, in any provided test file, that would fail if that case broke. A test that only runs the same code does not count.",
-      "For text, search the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
+      "For text, search the same section, the place it links to, and the comment on the constant it names: where the reader who needs it looks next.",
       'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise add a line to "analysis" that starts with the finding\'s title and names the files you searched.',
       "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact in another document that this text does not link to does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
     ].join(" ")

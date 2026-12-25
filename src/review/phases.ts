@@ -308,9 +308,9 @@ export const CI_WORKFLOW_CHECKS = `For CI/workflow files (.yml), also check:
   quoted env vars, never interpolated into run: commands.
 - concurrency blocks on deploy workflows.
 - if: conditions reference only available contexts: never secrets, and never
-  env in a job-level if:. A step's if: can read its own env.
-- run: blocks survive bash -e — a false "[ test ] && cmd" ending a script or
-  function fails the step; use if/then/fi.`
+  env in a job-level if:. A step's if: can read env, its own included.
+- run: blocks survive bash -e — a false "[ test ] && cmd" fails the step when
+  it ends the script or a function called as its own command; use if/then/fi.`
 
 export const REPORTING_RULES = `REPORTING RULES — these override intuition:
 - No silent skipping: every issue found during analysis is reported,
@@ -352,7 +352,7 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   For a test, that is an assertion about the same case, in any provided test
   file, that would fail if that case broke. A test that only runs the same
   code does not count.
-  For text, search the same section, the place it links to, or the comment on
+  For text, search the same section, the place it links to, and the comment on
   the constant it names: where the reader who needs it looks next.
   When you find it, write the blocked: line above, quoting it, and emit no
   finding. Otherwise add a line to "analysis" that starts with the finding's
