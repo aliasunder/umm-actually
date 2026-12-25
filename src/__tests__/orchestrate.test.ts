@@ -4417,6 +4417,25 @@ index 3333333..4444444 100644
       ])
     })
 
+    it("strips only the trailing anchor from a finding that quotes another one", async () => {
+      const quotingFinding =
+        "**Escape the marker**\n\nA body can hold `<!-- umm-actually:a:b:1 -->`."
+      const stubs = makeOrchestrateDeps({
+        githubClient: {
+          fetchBotReviewComments: async () => [
+            existingComment(
+              `${quotingFinding}\n\n<!-- umm-actually:src/greeter.ts:correctness:99 -->`,
+            ),
+          ],
+        },
+      })
+      const logger = createTestLogger()
+
+      await orchestrate(stubs.deps, logger)
+
+      expect(priorBotCommentsFrom(stubs).map((comment) => comment.body)).toEqual([quotingFinding])
+    })
+
     it("passes an outdated finding without a line, though its original line is known", async () => {
       const stubs = makeOrchestrateDeps({
         githubClient: {
