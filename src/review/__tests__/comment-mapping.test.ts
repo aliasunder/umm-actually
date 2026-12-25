@@ -593,7 +593,7 @@ describe("buildStatusComment", () => {
     })
 
     expect(body).toBe(
-      `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc123d\`\n\n1 new finding(s) posted (1 tracked finding(s) across all runs).\n\n_1 lower-severity finding(s) omitted by the max_findings cap: \`src/greeter.ts:5\`_\n\n---\n*umm-actually · anthropic/claude-sonnet-4-6*`,
+      `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc123d\`\n\n1 new finding(s) posted (1 tracked finding(s) across all runs).\n\n_1 lower-ranked finding(s) omitted by the max_findings cap: \`src/greeter.ts:5\`_\n\n---\n*umm-actually · anthropic/claude-sonnet-4-6*`,
     )
   })
 
@@ -613,7 +613,7 @@ describe("buildStatusComment", () => {
     })
 
     expect(body).toBe(
-      `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc123d\`\n\n1 new finding(s) posted (1 tracked finding(s) across all runs).\n\n_1 lower-severity finding(s) omitted by the max_findings cap: \`src/greeter.ts:5\`_\n\n_Conventions file \`AGENTS.md\` was truncated._\n\n<details>\n<summary>Context notes</summary>\n\n- Priority docs not included: \`README.md\` (missing, unreadable, or over budget)\n\n</details>\n\n---\n*umm-actually · anthropic/claude-sonnet-4-6*`,
+      `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc123d\`\n\n1 new finding(s) posted (1 tracked finding(s) across all runs).\n\n_1 lower-ranked finding(s) omitted by the max_findings cap: \`src/greeter.ts:5\`_\n\n_Conventions file \`AGENTS.md\` was truncated._\n\n<details>\n<summary>Context notes</summary>\n\n- Priority docs not included: \`README.md\` (missing, unreadable, or over budget)\n\n</details>\n\n---\n*umm-actually · anthropic/claude-sonnet-4-6*`,
     )
   })
 

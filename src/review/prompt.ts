@@ -75,13 +75,39 @@ const SEVERITY_RUBRIC = `Severity rubric:
 - high: incorrect behavior on realistic input
 - medium: convention violation with a concrete failure mode, or a test that
   passes for the wrong reason or cannot fail for the behavior its name
-  claims (loose or decomposed assertions on a derivable exact value)
+  claims (loose or decomposed assertions on a derivable exact value), or a
+  severe impact whose confidence is not high
 - low: convention or readability issue grounded in the conventions file, or
   a minor behavioral tradeoff with bounded impact (a judgment call worth
   surfacing, not a defect)
 
-Confidence reflects how certain you are the finding is real (high = verified
-against the code shown; low = plausible but depends on unseen code).
+Confidence is how sure you are that the finding is real. Judge it by the text
+you were given: the provided files, the diff, the PR description, these
+instructions and any web search results.
+- high: that text shows everything the finding claims. For wrong behavior,
+  that is every step from the input to the wrong result. For a convention,
+  test or documentation finding, it is the rule and the passage that breaks it.
+- medium: one step rests on something that text does not show, such as a file
+  you were not given, or how an outside tool, library, runtime or service
+  behaves
+- low: more than one step does
+Boundary: a basic language rule needs no proof, such as an error when code
+reads a property of null.
+
+"critical" and "high" severity require confidence "high". Before you report
+one, add a line to "analysis" that quotes the text proving the step you are
+least sure of:
+<finding title> — shown: <path, URL or PR description>: "<line>"
+When the defect is something missing, such as a check, an await or a file,
+quote the line it should sit beside and mark it:
+<finding title> — shown: <path>: "<nearest line>" (missing here)
+When no text shows that step, report the finding with severity "medium" and
+its real confidence. Never raise the confidence to keep the severity, and
+never leave a finding out because its labels are lower.
+Wrong: severity "high", confidence "high" for "the linter reports this rule on
+the line above, so the disable comment does nothing", when nothing you were
+given shows which line the linter reports.
+Right: the same finding with severity "medium", confidence "medium".
 
 Every finding must include failure_scenario: the concrete input or state that
 triggers the problem and what goes wrong. If you cannot state a concrete
@@ -408,13 +434,13 @@ export const buildPassMessage = ({
   const priorFindingsTag = `prior_findings-${delimiterNonce}`
 
   // mergePhaseFindings (merge-phase-findings.ts) implements the
-  // keep-the-higher-severity rule this note states. Change the note whenever
-  // that rule changes.
+  // rule this note states: keep the higher severity, then the higher
+  // confidence. Change the note whenever that rule changes.
   const priorFindingsSection =
     priorFindings.length === 0
       ? ""
       : [
-          `<${priorFindingsTag} note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">`,
+          `<${priorFindingsTag} note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the finding with the higher severity is kept, or the higher confidence when their severities match">`,
           serializePriorFindings(priorFindings),
           `</${priorFindingsTag}>`,
         ].join("\n")

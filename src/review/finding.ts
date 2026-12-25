@@ -41,6 +41,21 @@ export const SEVERITY_RANK: Record<FindingSeverity, number> = {
   low: 0,
 }
 
+const CONFIDENCE_RANK: Record<FindingConfidence, number> = {
+  high: 2,
+  medium: 1,
+  low: 0,
+}
+
+/** Sort comparator that puts the finding to show first in front. Zero means
+ *  both labels match, and the caller decides that tie. */
+export const compareBySeverityThenConfidence = (first: Finding, second: Finding): number => {
+  const severityDifference = SEVERITY_RANK[second.severity] - SEVERITY_RANK[first.severity]
+
+  if (severityDifference !== 0) return severityDifference
+  return CONFIDENCE_RANK[second.confidence] - CONFIDENCE_RANK[first.confidence]
+}
+
 /**
  * Wire format is snake_case — this is the JSON shape the LLM emits.
  * strictObject + nullable-instead-of-optional keeps the derived JSON schema
