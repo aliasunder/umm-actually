@@ -325,6 +325,24 @@ describe("renderComparison", () => {
     expect(getSection(report, "Left out")).toBe("- candidate run 1, case-02: no result")
   })
 
+  it("names the cases of claims that no run covers", () => {
+    const report = renderComparison({
+      runs: [makeRun("main", { caseIds: ["case-01"], reproducedIn: [] })],
+      claims: [makeClaim("case-01"), makeClaim("case-0l"), makeClaim("case-0l")],
+    })
+
+    expect(report.split("\n")).toContain("2 claim(s) name a case no run has: case-0l.")
+  })
+
+  it("mentions no stray claims when every claim's case has a result", () => {
+    const report = renderComparison({
+      runs: [makeRun("main", { caseIds: ["case-01"], reproducedIn: [] })],
+      claims: [makeClaim("case-01")],
+    })
+
+    expect(report).not.toContain("name a case no run has")
+  })
+
   it.each([
     { label: "engine code", overrides: { engineTree: "another tree" } },
     { label: "inputs", overrides: { inputs: { model: "vendor/other", phases: "combined" } } },

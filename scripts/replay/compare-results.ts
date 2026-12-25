@@ -445,6 +445,9 @@ export const renderComparison = ({
   const unidentifiedCount = runs
     .flatMap((run) => run.results)
     .reduce((sum, result) => sum + result.unidentifiedCommentCount, 0)
+  // The claims file is edited by hand, and a mistyped case id would otherwise
+  // drop a claim from every count unseen
+  const strayClaims = claims.filter((claim) => !allCaseIds.has(claim.caseId))
   const runHeader = [
     "run",
     "reviewed",
@@ -469,6 +472,11 @@ export const renderComparison = ({
     judgedRuns.map(renderRunSettings).join("\n"),
     ...(unidentifiedCount > 0
       ? [`${unidentifiedCount} posted comment(s) matched no structured finding.`]
+      : []),
+    ...(strayClaims.length > 0
+      ? [
+          `${strayClaims.length} claim(s) name a case no run has: ${[...new Set(strayClaims.map(({ caseId }) => caseId))].join(", ")}.`,
+        ]
       : []),
     ...(claims.length > 0
       ? [
