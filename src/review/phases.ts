@@ -312,11 +312,11 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   <finding title> — reached: <entry> → <failing line>
   An entry is a call site in the provided files, an input the function's own
   signature or docs accept, an input an attacker can send, a setting the code
-  reads, a documented step, or an I/O call that can fail or return that
-  value. For an interleaving, <entry> also names the await, callback, thread
-  or second process that lets the other step in. When a line in that trace
-  stops the scenario (an early return, a schema .parse(), a default, a catch
-  that already handles the error), write
+  reads, a documented step, or a call that can fail or return that value.
+  For an interleaving, <entry> also names the await, callback, thread or
+  second process that lets the other step in. When a line stops the scenario
+  for every entry (an early return, a schema .parse(), a default, a catch
+  that prevents the failure), write
   <finding title> — blocked: <path>: "<line>"
   and emit no finding; a recorded block is not a silent skip.
   Wrong: report that a worker reply of nextPage: 0 skips pages, when the
