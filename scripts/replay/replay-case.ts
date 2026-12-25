@@ -24,6 +24,11 @@ const GIT_SETTINGS = [
   "core.hooksPath=/dev/null",
   "core.autocrlf=false",
   "core.quotePath=true",
+  "core.attributesFile=/dev/null",
+  "diff.context=3",
+  "diff.interHunkContext=0",
+  "diff.srcPrefix=a/",
+  "diff.dstPrefix=b/",
   "diff.noprefix=false",
   "diff.mnemonicPrefix=false",
   "diff.renames=true",
@@ -42,7 +47,9 @@ const checkOutCase = async ({
   const runGit = async (...gitArguments: string[]): Promise<string> => {
     const { stdout } = await runFile(
       "git",
-      ["-C", workspaceRoot, ...GIT_SETTINGS, ...gitArguments],
+      // Named outright, because git exports GIT_DIR to hooks and `rebase --exec`
+      // in a linked worktree, and the checkout would then move that HEAD
+      ["-C", workspaceRoot, "--git-dir=.git", "--work-tree=.", ...GIT_SETTINGS, ...gitArguments],
       {
         maxBuffer: MAX_GIT_OUTPUT_BYTES,
       },
@@ -123,9 +130,16 @@ const identifyFinding = (
       modelUsed: result.modelUsed,
     }))
   })
-  const source = candidates.find(({ finding }) => isRenderedAs(finding, body))
 
-  if (!anchor || !source) return undefined
+  if (!anchor) return undefined
+
+  // One review can repeat a text at several lines, which only the anchor tells
+  // apart
+  const source = candidates.find(({ finding }) => {
+    return finding.line === anchor.line && isRenderedAs(finding, body)
+  })
+
+  if (!source) return undefined
 
   const { phase, finding, modelUsed } = source
   return {

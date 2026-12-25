@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { z } from "zod"
+import { describeError } from "../../src/logger.js"
 import {
   FINDING_CATEGORIES,
   FINDING_CONFIDENCES,
@@ -61,7 +62,12 @@ export type ReviewCase = z.infer<typeof reviewCaseSchema>
 const caseFileSchema = z.strictObject({
   /** Inputs every configuration starts from. */
   inputs: reviewInputsSchema,
-  cases: z.array(reviewCaseSchema).min(1),
+  cases: z
+    .array(reviewCaseSchema)
+    .min(1)
+    .refine((cases) => new Set(cases.map(({ id }) => id)).size === cases.length, {
+      error: "two cases share an id",
+    }),
 })
 
 export type CaseFile = z.infer<typeof caseFileSchema>
@@ -142,6 +148,8 @@ const caseResultSchema = z.strictObject({
   configuration: folderSafeName,
   inputs: reviewInputsSchema,
   engineCommit: z.string(),
+  /** Git's hash of the src folder, equal for commits that change only other files. */
+  engineTree: z.string(),
   caseId: folderSafeName,
   /** Hash of the case the engine read. Results compare only when it is equal. */
   caseHash: z.string(),
@@ -156,7 +164,15 @@ const caseResultSchema = z.strictObject({
 export type CaseResult = z.infer<typeof caseResultSchema>
 
 const readJsonFile = <Schema extends z.ZodType>(path: string, schema: Schema): z.infer<Schema> => {
-  const parsed = schema.safeParse(JSON.parse(readFileSync(path, "utf8")))
+  const fileText = readFileSync(path, "utf8")
+  const parseJson = (): unknown => {
+    try {
+      return JSON.parse(fileText)
+    } catch (error) {
+      throw new Error(`${path} is not valid JSON: ${describeError(error)}`, { cause: error })
+    }
+  }
+  const parsed = schema.safeParse(parseJson())
 
   if (!parsed.success) {
     throw new Error(`${path} is not in the expected format:\n${z.prettifyError(parsed.error)}`)

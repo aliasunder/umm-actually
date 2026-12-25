@@ -77,7 +77,8 @@ OPENROUTER_API_KEY=... node dist/scripts/replay/replay.js \
   --out replay-results
 ```
 
-- **To compare two models or settings,** list two configurations.
+- **To compare two models or settings,** list two configurations. The first is
+  the "before" side. Results passed with `--results` come before new runs.
 - **To repeat a configuration,** list it twice under the same name.
 - **To compare a prompt change,** replay the same configuration on `main` and on
   the branch, under different names. Then pass both results with `--results`,
@@ -103,11 +104,13 @@ finish, and a call that timed out reports no cost.
 - **A match is a candidate.** The command matches a finding to a claim by file,
   line and shared words. Read the matches before you rely on them.
 - **Judge the unjudged findings.** They match no known claim. Read each one
-  against the code, on both sides, and add it to the claims with the
-  configurations it was `foundIn`. Then run the comparison again.
+  against the code, on both sides, and add it to the claims with the names of the
+  configurations it was `foundIn` (`main`, not the folder `main-run-1`). Then run
+  the comparison again.
 - **"Change" means a chance under 5%** of a difference at least that large
-  between two identical configurations. "No change shown" can still hide a small
-  one. Add more runs of each configuration to look closer.
+  between two identical configurations. "No change shown" can still hide one: a
+  change needs at least six reviews that moved, counted once per pair of runs. Add
+  more runs of each configuration to look closer.
 
 ## Pull request process
 

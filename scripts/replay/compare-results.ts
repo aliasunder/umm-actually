@@ -40,9 +40,15 @@ export const computeSignFlipProbability = (netChanges: readonly number[]): numbe
   }, 0)
 }
 
-const assertSameCases = (runs: readonly ReplayRun[]): void => {
+/** What decides whether two results may be compared. */
+type ResultOrigin = Pick<
+  CaseResult,
+  "configuration" | "inputs" | "engineTree" | "caseId" | "caseHash"
+>
+
+const assertSameCases = (origins: readonly ResultOrigin[]): void => {
   const hashByCaseId = new Map<string, string>()
-  for (const result of runs.flatMap((run) => run.results)) {
+  for (const result of origins) {
     const knownHash = hashByCaseId.get(result.caseId)
 
     if (knownHash && knownHash !== result.caseHash) {
@@ -52,6 +58,33 @@ const assertSameCases = (runs: readonly ReplayRun[]): void => {
     }
     hashByCaseId.set(result.caseId, result.caseHash)
   }
+}
+
+/** Runs of one name are pooled as repeats, so a run of other code or inputs
+ *  under that name would be compared with the wrong side. */
+const assertSameConfigurations = (origins: readonly ResultOrigin[]): void => {
+  const settingsByName = new Map<string, string>()
+  for (const result of origins) {
+    const sortedInputs = Object.entries(result.inputs).toSorted(([leftName], [rightName]) => {
+      return leftName.localeCompare(rightName)
+    })
+    const settings = JSON.stringify([result.engineTree, sortedInputs])
+    const knownSettings = settingsByName.get(result.configuration)
+
+    if (knownSettings && knownSettings !== settings) {
+      throw new Error(
+        `the runs named "${result.configuration}" used different engine code or inputs; give each configuration its own name`,
+      )
+    }
+    settingsByName.set(result.configuration, settings)
+  }
+}
+
+/** Throws when the results cannot be compared. A replay checks this before it
+ *  calls a model, because by the time it reports, the run is paid for. */
+export const assertComparable = (origins: readonly ResultOrigin[]): void => {
+  assertSameCases(origins)
+  assertSameConfigurations(origins)
 }
 
 /** The cases every run reviewed in full, so each side covers the same work. */
@@ -284,6 +317,15 @@ const renderRunRow = (judgedRun: JudgedRun, claims: readonly Claim[]): string[] 
   ]
 }
 
+const renderRunSettings = ({ runLabel, run }: JudgedRun): string => {
+  const [result] = run.results
+
+  if (!result) return `- ${runLabel}: no results`
+
+  const { inputs, engineCommit } = result
+  return `- ${runLabel}: \`${inputs.model}\`, ${inputs.phases}, engine at ${engineCommit.slice(0, 8)}`
+}
+
 const renderChange = (comparison: LabelComparison): string => {
   const { before, after, label, pairCount, gained, lost, probability, netChangeByCase } = comparison
   const heading = before === after ? `${before}, run 1 to run 2` : `${before} to ${after}`
@@ -301,7 +343,11 @@ const renderChange = (comparison: LabelComparison): string => {
 
 const renderFindingGroups = (
   judgedRuns: readonly JudgedRun[],
-  { groupName, getGroup }: { groupName: string; getGroup: (finding: ReplayedFinding) => string },
+  {
+    groupName,
+    hasClaims,
+    getGroup,
+  }: { groupName: string; hasClaims: boolean; getGroup: (finding: ReplayedFinding) => string },
 ): string => {
   const rows = judgedRuns.flatMap((judgedRun) => {
     const findings = judgedRun.cases.flatMap((judgedCase) => judgedCase.findings)
@@ -315,14 +361,13 @@ const renderFindingGroups = (
         return [
           judgedRun.runLabel,
           group,
-          countLabel("valid"),
-          countLabel("rebutted"),
-          countLabel("other"),
+          ...(hasClaims ? [countLabel("valid"), countLabel("rebutted"), countLabel("other")] : []),
           countLabel(undefined),
         ]
       })
   })
-  return renderTable(["run", groupName, "valid", "rebutted", "other", "unjudged"], rows)
+  const countHeaders = hasClaims ? ["valid", "rebutted", "other", "unjudged"] : ["findings"]
+  return renderTable(["run", groupName, ...countHeaders], rows)
 }
 
 const renderFindingLine = ({ finding, match }: JudgedFinding): string => {
@@ -384,14 +429,18 @@ export const renderComparison = ({
   runs: readonly ReplayRun[]
   claims: readonly Claim[]
 }): string => {
-  assertSameCases(runs)
+  assertComparable(runs.flatMap((run) => run.results))
 
   const caseIds = findComparableCaseIds(runs)
   const judgedRuns = judgeRuns({ runs, claims, caseIds })
+  const allCaseIds = new Set(runs.flatMap((run) => run.results.map(({ caseId }) => caseId)))
   const leftOutLines = judgedRuns.flatMap(({ runLabel, run }) => {
-    return run.results
-      .filter((result) => result.outcome.status !== "reviewed")
-      .map((result) => `- ${runLabel}, ${result.caseId}: ${describeOutcome(result)}`)
+    return Array.from(allCaseIds).flatMap((caseId) => {
+      const result = run.results.find((candidate) => candidate.caseId === caseId)
+
+      if (result?.outcome.status === "reviewed") return []
+      return [`- ${runLabel}, ${caseId}: ${result ? describeOutcome(result) : "no result"}`]
+    })
   })
   const unidentifiedCount = runs
     .flatMap((run) => run.results)
@@ -412,22 +461,33 @@ export const renderComparison = ({
 
   return [
     "# Replay comparison",
-    `Claims, findings and times cover the ${caseIds.length} case(s) every run reviewed in full. Outcomes and cost cover every case.`,
+    `Claims, findings and times cover the ${caseIds.length} case(s) every run reviewed in full. The other columns cover every case.`,
     renderTable(
       runHeader,
       judgedRuns.map((judgedRun) => renderRunRow(judgedRun, claims)),
     ),
+    judgedRuns.map(renderRunSettings).join("\n"),
     ...(unidentifiedCount > 0
       ? [`${unidentifiedCount} posted comment(s) matched no structured finding.`]
       : []),
     ...(claims.length > 0
-      ? ["## Changes", compareLabels(judgedRuns, claims).map(renderChange).join("\n") || "One run."]
+      ? [
+          "## Changes",
+          caseIds.length > 0
+            ? compareLabels(judgedRuns, claims).map(renderChange).join("\n") || "One run."
+            : "Nothing to compare: no case was reviewed in full by every run.",
+        ]
       : []),
     "## Findings by phase",
-    renderFindingGroups(judgedRuns, { groupName: "phase", getGroup: ({ phase }) => phase }),
+    renderFindingGroups(judgedRuns, {
+      groupName: "phase",
+      hasClaims: claims.length > 0,
+      getGroup: ({ phase }) => phase,
+    }),
     "## Findings by severity",
     renderFindingGroups(judgedRuns, {
       groupName: "severity",
+      hasClaims: claims.length > 0,
       getGroup: ({ severity }) => severity,
     }),
     ...(leftOutLines.length > 0 ? ["## Left out", leftOutLines.join("\n")] : []),

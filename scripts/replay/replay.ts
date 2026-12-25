@@ -64,6 +64,32 @@ const readCostLimit = (value: string | undefined): number => {
   return maxCostUsd
 }
 
+const readApiKey = (): string => {
+  const apiKey = envVar.from(process.env).get("OPENROUTER_API_KEY").required().asString().trim()
+
+  // Node refuses a header with a line break and quotes the whole header in its
+  // error, which would put the key into the saved results
+  if (/\s/.test(apiKey))
+    throw new Error("OPENROUTER_API_KEY must not contain spaces or line breaks")
+
+  return apiKey
+}
+
+/** Names the engine code a result came from. Refuses uncommitted changes under
+ *  src/, because two different edits would then carry the same name. */
+const readEngineVersion = (): { engineCommit: string; engineTree: string } => {
+  const runGit = (...gitArguments: string[]): string => {
+    return execFileSync("git", ["-C", import.meta.dirname, ...gitArguments], {
+      encoding: "utf8",
+    }).trim()
+  }
+
+  if (runGit("status", "--porcelain", "--", ":/src")) {
+    throw new Error("commit the changes under src/ first, so the results name the code they ran")
+  }
+  return { engineCommit: runGit("rev-parse", "HEAD"), engineTree: runGit("rev-parse", "HEAD:src") }
+}
+
 const runReplay = async (): Promise<void> => {
   const { values: options } = parseArgs({
     options: {
@@ -91,14 +117,11 @@ const runReplay = async (): Promise<void> => {
 
     return replaySet(
       {
+        ...readEngineVersion(),
         caseFile: readCaseFile(casesPath),
         configurations: readConfigurations(path),
-        openrouterApiKey: envVar.from(process.env).get("OPENROUTER_API_KEY").required().asString(),
-        engineCommit: execFileSync(
-          "git",
-          ["describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
-          { encoding: "utf8" },
-        ).trim(),
+        openrouterApiKey: readApiKey(),
+        savedResults: savedRuns.flatMap((run) => run.results),
         maxCostUsd: readCostLimit(options["max-cost-usd"]),
         outputFolder,
         runCase: (params, caseLogger) => {

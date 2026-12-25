@@ -3,7 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseConfig, type ActionConfig } from "../../src/config.js"
 import { describeError, type Logger } from "../../src/logger.js"
-import type { ReplayRun } from "./compare-results.js"
+import { resolveSeverityThreshold } from "../../src/review/finding.js"
+import { resolveStages } from "../../src/review/phases.js"
+import { assertComparable, type ReplayRun } from "./compare-results.js"
 import type { ReplayedCase } from "./replay-case.js"
 import type {
   CaseFile,
@@ -18,7 +20,7 @@ import type {
 const CONCURRENT_CASES = 4
 
 const toActionConfig = (inputs: ReviewInputs, openrouterApiKey: string): ActionConfig => {
-  return parseConfig({
+  const config = parseConfig({
     // The engine's config requires a token; a replay never sends it anywhere
     githubToken: "unused",
     openrouterApiKey,
@@ -45,6 +47,11 @@ const toActionConfig = (inputs: ReviewInputs, openrouterApiKey: string): ActionC
     respectLinguistGenerated: inputs.respectLinguistGenerated,
     costSummary: inputs.costSummary,
   })
+
+  // parseConfig checks these two for shape only
+  resolveStages(config.phases)
+  resolveSeverityThreshold(config.severityThreshold)
+  return config
 }
 
 const hashCase = (reviewCase: ReviewCase): string => {
@@ -71,7 +78,9 @@ export const replaySet = async (
     configurations,
     openrouterApiKey,
     engineCommit,
+    engineTree,
     maxCostUsd,
+    savedResults,
     outputFolder,
     runCase,
   }: {
@@ -79,7 +88,10 @@ export const replaySet = async (
     configurations: readonly Configuration[]
     openrouterApiKey: string
     engineCommit: string
+    engineTree: string
     maxCostUsd: number
+    /** Results of earlier runs this set will be compared with. */
+    savedResults: readonly CaseResult[]
     outputFolder: string
     runCase: (
       params: { reviewCase: ReviewCase; config: ActionConfig },
@@ -103,7 +115,21 @@ export const replaySet = async (
       results,
     }
   })
-  for (const { folder } of plannedRuns) mkdirSync(folder, { recursive: true })
+  const plannedOrigins = plannedRuns.flatMap(({ configuration, inputs }) => {
+    return caseFile.cases.map((reviewCase) => ({
+      configuration,
+      inputs,
+      engineTree,
+      caseId: reviewCase.id,
+      caseHash: hashCase(reviewCase),
+    }))
+  })
+  assertComparable([...savedResults, ...plannedOrigins])
+
+  mkdirSync(outputFolder, { recursive: true })
+  // Not recursive, so an existing folder fails here: it holds a paid run, and a
+  // second run into it would leave results of both that read back as one run
+  for (const { folder } of plannedRuns) mkdirSync(folder)
 
   const plannedCases = caseFile.cases.flatMap((reviewCase) => {
     return plannedRuns.map((plannedRun) => ({ reviewCase, plannedRun }))
@@ -111,15 +137,19 @@ export const replaySet = async (
 
   // Shared by the workers below: one queue, one running total
   const caseQueue = plannedCases.values()
+  const startedCaseIds = new Set<string>()
   let recordedCostUsd = 0
   let notStartedCount = 0
 
   const runQueuedCases = async (): Promise<void> => {
     for (const { reviewCase, plannedRun } of caseQueue) {
-      if (recordedCostUsd >= maxCostUsd) {
+      // A case that has started finishes its other configurations, so every saved
+      // case can be compared
+      if (recordedCostUsd >= maxCostUsd && !startedCaseIds.has(reviewCase.id)) {
         notStartedCount += 1
         continue
       }
+      startedCaseIds.add(reviewCase.id)
 
       const { configuration, inputs, config, folder, results } = plannedRun
       const caseLogger = logger.child({ configuration, case: reviewCase.id })
@@ -141,6 +171,7 @@ export const replaySet = async (
         configuration,
         inputs,
         engineCommit,
+        engineTree,
         caseId: reviewCase.id,
         caseHash: hashCase(reviewCase),
         ...(await runCaseSafely()),

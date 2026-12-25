@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createTestLogger } from "../../../src/__tests__/test-logger.js"
 import { parseConfig, type ActionConfig } from "../../../src/config.js"
 import { ReviewRequestError, type ModelAttempt } from "../../../src/openrouter/client.js"
@@ -52,9 +52,13 @@ const createReviewedRepository = ({ changesFile }: { changesFile: boolean }): Re
   const runGit = (...gitArguments: string[]): string => {
     const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
     const settings = [...identity, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
-    return execFileSync("git", ["-C", repositoryRoot, ...settings, ...gitArguments], {
-      encoding: "utf8",
-    }).trim()
+    return execFileSync(
+      "git",
+      ["-C", repositoryRoot, "--git-dir=.git", "--work-tree=.", ...settings, ...gitArguments],
+      {
+        encoding: "utf8",
+      },
+    ).trim()
   }
   const commitCounter = (secondLine: string): string => {
     mkdirSync(join(repositoryRoot, "src"), { recursive: true })
@@ -228,6 +232,30 @@ describe("replayCase", { timeout: GIT_TEST_TIMEOUT_MS }, () => {
     expect(findings.map(({ phase, failureScenario }) => ({ phase, failureScenario }))).toEqual([
       { phase: "subtle-bugs", failureScenario: "One event counts as two." },
     ])
+  })
+
+  it("keeps the line of each finding when one text is reported at several places", async () => {
+    const { findings } = await replay(
+      createStubModel({ combined: [makeFinding({ line: 40 }), makeFinding({ line: 80 })] }),
+    )
+
+    expect(findings.map(({ line }) => line)).toEqual([40, 80])
+  })
+
+  it("leaves another repository alone when git exports GIT_DIR", async () => {
+    const otherRepository = createReviewedRepository({ changesFile: true })
+    const otherRoot = fileURLToPath(otherRepository.repositoryUrl)
+    vi.stubEnv("GIT_DIR", join(otherRoot, ".git"))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const { outcome } = await replay(createStubModel({ combined: [] }))
+    vi.unstubAllEnvs()
+
+    expect(outcome).toEqual({ status: "reviewed" })
+    expect(
+      execFileSync("git", ["-C", otherRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    ).toBe(otherRepository.headSha)
   })
 
   it("keeps a failed phase's billed attempts and calls the case incomplete", async () => {

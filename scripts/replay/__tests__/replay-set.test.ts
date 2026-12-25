@@ -4,7 +4,12 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
 import { createTestLogger } from "../../../src/__tests__/test-logger.js"
 import type { ReplayedCase } from "../replay-case.js"
-import { readCaseResult, type CaseFile, type Configuration } from "../replay-files.js"
+import {
+  readCaseResult,
+  type CaseFile,
+  type CaseResult,
+  type Configuration,
+} from "../replay-files.js"
 import { replaySet, type ReplaySetResult } from "../replay-set.js"
 
 const makeCaseFile = (caseIds: string[]): CaseFile => ({
@@ -37,26 +42,36 @@ const makeReplayedCase = (costUsd: number): ReplayedCase => ({
 
 type RunCase = Parameters<typeof replaySet>[0]["runCase"]
 
+const createOutputFolder = (): string => {
+  const outputFolder = mkdtempSync(join(tmpdir(), "umm-actually-replay-set-"))
+  onTestFinished(() => rmSync(outputFolder, { recursive: true, force: true }))
+  return outputFolder
+}
+
 const runSet = async ({
   caseIds,
   configurations,
   maxCostUsd = 100,
+  savedResults = [],
+  outputFolder = createOutputFolder(),
   runCase,
 }: {
   caseIds: string[]
   configurations: Configuration[]
   maxCostUsd?: number
+  savedResults?: CaseResult[]
+  outputFolder?: string
   runCase: RunCase
 }): Promise<ReplaySetResult & { outputFolder: string }> => {
-  const outputFolder = mkdtempSync(join(tmpdir(), "umm-actually-replay-set-"))
-  onTestFinished(() => rmSync(outputFolder, { recursive: true, force: true }))
   const result = await replaySet(
     {
       caseFile: makeCaseFile(caseIds),
       configurations,
       openrouterApiKey: "secret-key",
       engineCommit: "abc",
+      engineTree: "tree",
       maxCostUsd,
+      savedResults,
       outputFolder,
       runCase,
     },
@@ -78,6 +93,7 @@ describe("replaySet", () => {
       configuration: "main",
       inputs: { model: "vendor/model", phases: "combined", contextBudgetTokens: "1000" },
       engineCommit: "abc",
+      engineTree: "tree",
       caseId: "case-01",
       caseHash: saved.caseHash,
       ...makeReplayedCase(0.5),
@@ -146,6 +162,95 @@ describe("replaySet", () => {
     // Four cases were already running when the first one reached the limit
     expect(runs[0]?.results.map((result) => result.caseId)).toEqual(caseIds.slice(0, 4))
     expect(notStartedCount).toBe(2)
+  })
+
+  it("finishes a started case's other configurations after the limit", async () => {
+    const { runs, notStartedCount } = await runSet({
+      caseIds: ["case-01", "case-02", "case-03", "case-04"],
+      // Three configurations and four workers: the fourth case starts mid-case-02
+      configurations: ["first", "second", "third"].map(makeConfiguration),
+      maxCostUsd: 1,
+      runCase: async () => makeReplayedCase(1),
+    })
+    const caseIdsByRun = runs.map((run) => run.results.map((result) => result.caseId))
+
+    expect(caseIdsByRun).toEqual([
+      ["case-01", "case-02"],
+      ["case-01", "case-02"],
+      ["case-01", "case-02"],
+    ])
+    expect(notStartedCount).toBe(6)
+  })
+
+  it("refuses to write into a folder that already holds a run", async () => {
+    const outputFolder = createOutputFolder()
+    const started: string[] = []
+    const params = {
+      caseIds: ["case-01"],
+      configurations: [makeConfiguration("main")],
+      outputFolder,
+      runCase: async ({ reviewCase }) => {
+        started.push(reviewCase.id)
+        return makeReplayedCase(0)
+      },
+    } satisfies Parameters<typeof runSet>[0]
+    await runSet(params)
+
+    await expect(runSet(params)).rejects.toThrow(
+      `EEXIST: file already exists, mkdir '${join(outputFolder, "main-run-1")}'`,
+    )
+    expect(started).toEqual(["case-01"])
+  })
+
+  it("refuses saved results of another case version before running any case", async () => {
+    const started: string[] = []
+    const savedResult: CaseResult = {
+      configuration: "earlier",
+      inputs: {},
+      engineCommit: "abc",
+      engineTree: "tree",
+      caseId: "case-01",
+      caseHash: "hash of an earlier version",
+      ...makeReplayedCase(0),
+    }
+
+    await expect(
+      runSet({
+        caseIds: ["case-01"],
+        configurations: [makeConfiguration("main")],
+        savedResults: [savedResult],
+        runCase: async ({ reviewCase }) => {
+          started.push(reviewCase.id)
+          return makeReplayedCase(0)
+        },
+      }),
+    ).rejects.toThrow(
+      new Error(
+        "the results of case-01 come from different versions of the case, so they cannot be compared",
+      ),
+    )
+    expect(started).toEqual([])
+  })
+
+  it("rejects an unknown phases value before running any case", async () => {
+    const started: string[] = []
+
+    await expect(
+      runSet({
+        caseIds: ["case-01"],
+        configurations: [
+          makeConfiguration("main"),
+          { name: "other", inputs: { model: "vendor/model", phases: "paralel" } },
+        ],
+        runCase: async ({ reviewCase }) => {
+          started.push(reviewCase.id)
+          return makeReplayedCase(0)
+        },
+      }),
+    ).rejects.toThrow(
+      new Error('unknown phases value "paralel" — valid: combined | parallel | sequential'),
+    )
+    expect(started).toEqual([])
   })
 
   it("rejects a wrong input before running any case", async () => {

@@ -56,7 +56,7 @@ jobs:
 
       - name: Replay
         # Two configurations of 15 cases, four at a time, take about an hour,
-        # and 190 minutes if every review uses its whole 25-minute deadline
+        # and this whole limit if every review uses its 25-minute deadline
         timeout-minutes: 200
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY }}

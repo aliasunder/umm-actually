@@ -89,6 +89,13 @@ describe("findMatchingClaim", () => {
     expect(findMatchingClaim({ finding, claims: [claim] })).toBeUndefined()
   })
 
+  it("matches a path the model wrote with a leading ./", () => {
+    const claim = makeClaim()
+    const finding = makeFinding({ file: "./src/reader.ts" })
+
+    expect(findMatchingClaim({ finding, claims: [claim] })?.claim).toBe(claim)
+  })
+
   it("uses the nearest of a claim's locations", () => {
     const claim = makeClaim({
       locations: [

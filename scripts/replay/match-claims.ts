@@ -1,4 +1,5 @@
 import { normalizeTitle, titleSimilarity } from "../../src/review/title-similarity.js"
+import { normalizeWorkspacePath } from "../../src/review/workspace-path.js"
 import type { Claim, ReplayedFinding } from "./replay-files.js"
 
 /** Two findings this close in one file are candidates whatever their words.
@@ -58,7 +59,9 @@ export const findMatchingClaim = ({
   const candidates = claims
     .flatMap((claim) => {
       const lineDistances = claim.locations
-        .filter((location) => location.file === finding.file)
+        .filter((location) => {
+          return normalizeWorkspacePath(location.file) === normalizeWorkspacePath(finding.file)
+        })
         .map((location) => Math.abs(location.line - finding.line))
 
       if (lineDistances.length === 0) return []

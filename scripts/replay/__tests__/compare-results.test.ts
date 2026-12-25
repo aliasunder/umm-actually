@@ -37,7 +37,8 @@ const makeResult = (
 ): CaseResult => ({
   configuration,
   inputs: { model: "vendor/model", phases: "combined" },
-  engineCommit: "abc",
+  engineCommit: "0123456789abcdef",
+  engineTree: "tree",
   caseId,
   caseHash: `hash of ${caseId}`,
   outcome: { status: "reviewed" },
@@ -235,7 +236,11 @@ describe("renderComparison", () => {
       claims: [],
     })
 
-    expect(report.split("\n")[6]).toBe("| main run 1 | 1 | 0 | 0 | 0 | 0 | $0.50 | 1 | 1 | 60s |")
+    expect(report.split("\n").slice(6, 9)).toEqual([
+      "| main run 1 | 1 | 0 | 0 | 0 | 0 | $0.50 | 1 | 1 | 60s |",
+      "",
+      "- main run 1: `vendor/model`, combined, engine at 01234567",
+    ])
   })
 
   it("splits findings by phase and severity and lists each case", () => {
@@ -279,6 +284,75 @@ describe("renderComparison", () => {
         "- valid: Never found",
       ].join("\n\n"),
     )
+  })
+
+  it("counts findings only, not labels, when no claims are given", () => {
+    const results = [makeResult("main", "case-01", { findings: [makeFinding(), makeFinding()] })]
+    const report = renderComparison({ runs: [{ configuration: "main", results }], claims: [] })
+
+    expect(getSection(report, "Findings by phase")).toBe(
+      ["| run | phase | findings |", "| --- | --- | --- |", "| main run 1 | combined | 2 |"].join(
+        "\n",
+      ),
+    )
+    expect(getSection(report, "Changes")).toBeUndefined()
+  })
+
+  it("says nothing was compared when no case was reviewed by every run", () => {
+    const failed = makeResult("candidate", "case-01", {
+      outcome: { status: "failed", error: "[Error]: no route" },
+    })
+    const report = renderComparison({
+      runs: [
+        makeRun("main", { caseIds: ["case-01"], reproducedIn: [] }),
+        { configuration: "candidate", results: [failed] },
+      ],
+      claims: [makeClaim("case-01")],
+    })
+
+    expect(getSection(report, "Changes")).toBe(
+      "Nothing to compare: no case was reviewed in full by every run.",
+    )
+  })
+
+  it("names a case one run has no result for", () => {
+    const report = renderComparison({
+      runs: [
+        makeRun("main", { caseIds: ["case-01", "case-02"], reproducedIn: [] }),
+        makeRun("candidate", { caseIds: ["case-01"], reproducedIn: [] }),
+      ],
+      claims: [],
+    })
+
+    expect(getSection(report, "Left out")).toBe("- candidate run 1, case-02: no result")
+  })
+
+  it.each([
+    { label: "engine code", overrides: { engineTree: "another tree" } },
+    { label: "inputs", overrides: { inputs: { model: "vendor/other", phases: "combined" } } },
+  ])("refuses runs of one name with different $label", ({ overrides }) => {
+    const runs: ReplayRun[] = [
+      { configuration: "main", results: [makeResult("main", "case-01")] },
+      { configuration: "main", results: [makeResult("main", "case-01", overrides)] },
+    ]
+
+    expect(() => renderComparison({ runs, claims: [] })).toThrow(
+      new Error(
+        'the runs named "main" used different engine code or inputs; give each configuration its own name',
+      ),
+    )
+  })
+
+  it("accepts runs of one name whose inputs are listed in another order", () => {
+    const reordered = makeResult("main", "case-01", {
+      inputs: { phases: "combined", model: "vendor/model" },
+    })
+    const runs: ReplayRun[] = [
+      { configuration: "main", results: [makeResult("main", "case-01")] },
+      { configuration: "main", results: [reordered] },
+    ]
+
+    expect(renderComparison({ runs, claims: [] })).toContain("| main run 2 | 1 |")
   })
 
   it("refuses results that read different versions of a case", () => {
