@@ -141,7 +141,7 @@ To settle a finding, reply on its thread before you push again. The next review 
 - **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
-- **A fix that didn't work:** the model is told to report the defect again, but step 6 above drops it as a duplicate when it sits on or near the same lines.
+- **Duplicates:** step 6 above still drops a finding that sits on or near the lines of an earlier one, or has nearly the same title. That includes a fix that didn't work, which the model is told to report again.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
 - **Seeing what was left out:** at the default log level, the run log lists what the model left out because of a reply, and what step 6 dropped.
   - `findings the model says it left out` names the earlier finding and the reply. It is the model's own account, so it can miss one or name one that isn't there.
