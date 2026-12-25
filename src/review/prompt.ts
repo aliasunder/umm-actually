@@ -309,6 +309,8 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
  *  - The bot stays silent about a defect it can still see in three cases only: a
  *    reply deferred it, a reply rejected it without denying the defect ("won't
  *    fix"), or it is posted and no reply settles it.
+ *  - Nobody checks who resolved a thread, and GitHub lets a PR's author do it. So
+ *    a resolved thread must never settle more than an unanswered one does.
  *  - "Silent skip" refers to the "No silent skipping" rule in REPORTING_RULES
  *    (phases.ts), which every system prompt carries.
  *  - LEFT_OUT_PATTERN (run-stages.ts) finds the "Left out:" lines, so change it

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { LINE_BREAK_CHARACTERS } from "../diff/quoted-paths.js"
 
 export const FINDING_CATEGORIES = [
   "correctness",
@@ -76,10 +77,12 @@ export const rangesOverlap = (first: Finding, second: Finding): boolean => {
 /** The file path is interpolated into an HTML-comment anchor
  *  (`<!-- umm-actually:file:category:line -->`): a `-->` would close the
  *  comment early and inject model-controlled content into the rendered
- *  body, and a newline would break the anchor's single-line round-trip.
+ *  body, and any line break would break the anchor's single-line round-trip.
  *  Enforced via refine, not .regex, so the constraint stays out of the
  *  JSON schema sent to OpenRouter (provider pattern support varies). */
-const isSafeFilePath = (file: string): boolean => !file.includes("-->") && !/[\r\n]/.test(file)
+const isSafeFilePath = (file: string): boolean => {
+  return !file.includes("-->") && file.search(LINE_BREAK_CHARACTERS) === -1
+}
 
 /**
  * Wire format is snake_case — this is the JSON shape the LLM emits.

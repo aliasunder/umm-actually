@@ -56,6 +56,7 @@ describe("reviewResponseSchema", () => {
   it.each([
     { name: "an HTML-comment terminator", file: "src/a.ts --> injected <!--" },
     { name: "a newline", file: "src/a.ts\nsrc/b.ts" },
+    { name: "a Unicode line separator", file: "src/a.ts\u2028src/b.ts" },
   ])("rejects a finding whose file contains $name", ({ file }) => {
     const response = {
       analysis: "checked",
