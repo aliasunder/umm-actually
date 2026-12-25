@@ -18,7 +18,8 @@ review. The attack surface this repository owns:
 
 By design, the action sends the PR diff, changed-file contents, related-file
 contents, and the repo's conventions file to the model you configure via
-OpenRouter. Do not run it on repositories whose code must not be shared with a
+OpenRouter. With a model slug that ends in `:online`, OpenRouter also searches
+the web with part of that content. Do not run it on repositories whose code must not be shared with a
 third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
 and your chosen provider's data retention terms.
 
@@ -44,8 +45,7 @@ escaped, so a tag that one call was tricked into repeating is plain text in a
 later call.
 
 The tags cover what the action puts in the prompt. With a model slug that ends
-in `:online`, OpenRouter searches the web with part of that text and adds the
-results itself, outside any tag.
+in `:online`, the web search results OpenRouter adds sit outside any tag.
 
 ## Reporting a vulnerability
 

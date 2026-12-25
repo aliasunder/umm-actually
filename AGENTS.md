@@ -452,8 +452,8 @@ groups each value of the `phases` input dispatches) and `src/review/prompt.ts`
 
 **Phase/stage mechanics:** a phase is one model call covering a set of
 review dimensions. A stage groups the phases that run concurrently. Its first
-phase starts up to 20 seconds ahead of the others, so they can read the shared
-text from the provider's cache. Stages run in order, and each later stage sees
+phase starts up to 20 seconds ahead of the others, so the provider can cache the
+text they all send before the others start. Stages run in order, and each later stage sees
 the earlier stages' findings.
 `combined` = 1 stage, 1 phase; `parallel` = 1 stage, 3 phases;
 `sequential` = 3 stages, 3 phases (1 each). The dispatch stack is
