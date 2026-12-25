@@ -112,18 +112,23 @@ const settlePhase = async (
   }
 }
 
-/** Resolves once the lead time is over or the first phase has ended, whichever
- *  comes first. */
-const waitForCacheLead = async (
-  firstOutcome: Promise<PhaseOutcome>,
-  cacheLeadMs: number,
-): Promise<void> => {
-  await new Promise<void>((resolve) => {
-    const leadTimer = setTimeout(resolve, cacheLeadMs)
-    void firstOutcome.then(() => {
-      clearTimeout(leadTimer)
-      resolve()
-    })
+/** How long a stage's first phase runs alone before the others start.
+ *  - A provider caches a prompt once it has read it, so phases that start
+ *    together each pay the full price for the text they share.
+ *  - 51 of 53 sampled calls had sent their first token within 20 seconds. A
+ *    slower one costs the saving, never a finding. */
+const CACHE_LEAD_MS = 20_000
+
+/** Resolves once the lead is over or the first phase has ended, whichever comes
+ *  first. */
+const waitForCacheLead = async (firstOutcome: Promise<PhaseOutcome>): Promise<void> => {
+  const lead = Promise.withResolvers<undefined>()
+  const leadTimer = setTimeout(() => {
+    lead.resolve(undefined)
+  }, CACHE_LEAD_MS)
+
+  await Promise.race([firstOutcome, lead.promise]).finally(() => {
+    clearTimeout(leadTimer)
   })
 }
 
@@ -134,21 +139,17 @@ const runStage = async (
     stage,
     priorFindings,
     runPhase,
-    cacheLeadMs,
   }: {
     stage: ReviewStage
     priorFindings: Finding[]
     runPhase: RunPhase
-    cacheLeadMs: number
   },
   logger: Logger,
 ): Promise<PhaseOutcome[]> => {
   const [firstPhase, ...laterPhases] = stage
-
-  if (!firstPhase) return []
   const firstOutcome = settlePhase({ phase: firstPhase, priorFindings, runPhase }, logger)
 
-  if (laterPhases.length > 0) await waitForCacheLead(firstOutcome, cacheLeadMs)
+  if (laterPhases.length > 0) await waitForCacheLead(firstOutcome)
   return Promise.all([
     firstOutcome,
     ...laterPhases.map((phase) => settlePhase({ phase, priorFindings, runPhase }, logger)),
@@ -173,13 +174,6 @@ const completedFindings = (outcomes: PhaseOutcome[]): Finding[] => {
   return filterNonFindings(rawFindings).findings
 }
 
-/** How long a stage's first phase runs alone before the others start.
- *  - A provider caches a prompt once it has read it, so phases that start
- *    together each pay the full price for the text they share.
- *  - 51 of 53 sampled calls had sent their first token within 20 seconds. A
- *    slower one costs the saving, never a finding. */
-const CACHE_LEAD_MS = 20_000
-
 /**
  * Runs each stage's phases concurrently, the first one with a short lead, and
  * the stages in order, passing every earlier stage's findings (non-findings
@@ -194,16 +188,14 @@ export const runStages = async (
     stages,
     runPhase,
     remainingReviewMs,
-    cacheLeadMs = CACHE_LEAD_MS,
   }: {
     stages: ReviewStage[]
     runPhase: RunPhase
     remainingReviewMs: () => number
-    cacheLeadMs?: number
   },
   logger: Logger,
 ): Promise<PhaseOutcome[]> => {
-  if (stages.length === 0 || stages.some((stage) => stage.length === 0)) {
+  if (stages.length === 0) {
     throw new Error("no review phases to run")
   }
 
@@ -228,7 +220,7 @@ export const runStages = async (
       break
     }
     const stageOutcomes = await runStage(
-      { stage, priorFindings: completedFindings(outcomes), runPhase, cacheLeadMs },
+      { stage, priorFindings: completedFindings(outcomes), runPhase },
       logger,
     )
     outcomes = [...outcomes, ...stageOutcomes]

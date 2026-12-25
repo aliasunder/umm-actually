@@ -39,7 +39,8 @@ export type ReviewPhase = {
   pass: ReviewPass | null
 }
 
-export type ReviewStage = ReviewPhase[]
+/** Never empty, so every stage has a first phase to start. */
+export type ReviewStage = [ReviewPhase, ...ReviewPhase[]]
 
 export const DIMENSION_CORRECTNESS_SECURITY = `DIMENSION 1 — CORRECTNESS & SECURITY.
 Logic errors, incorrect conditions, off-by-one errors, null/undefined access,

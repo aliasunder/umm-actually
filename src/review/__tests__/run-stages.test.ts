@@ -367,13 +367,10 @@ describe("runStages", () => {
     ])
   })
 
-  it.each([
-    { label: "no stages", stages: [] },
-    { label: "an empty stage", stages: [[phaseA], []] },
-  ])("throws before any call for $label", async ({ stages }) => {
+  it("throws before any call when there are no stages", async () => {
     const { runPhase, calls } = makeRunPhase({ a: () => makeResult() })
 
-    await expect(runStages({ stages, runPhase }, createTestLogger())).rejects.toThrow(
+    await expect(runStages({ stages: [], runPhase }, createTestLogger())).rejects.toThrow(
       new Error("no review phases to run"),
     )
     expect(calls).toEqual([])
