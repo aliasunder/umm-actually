@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { OpenResponsesResult, PostModelCallPayload } from "@openrouter/agent"
 import { DateTime } from "luxon"
 import type { Logger } from "../logger.js"
@@ -53,6 +54,10 @@ export type ReviewRequest = {
   instructions: string
   input: string
   maxOutputTokens: number
+  /** Sent only on a retry. OpenRouter keeps the requests of one session at one
+   *  provider. Without a session id, it recognizes a repeated prompt and keeps
+   *  that at one provider too. */
+  sessionId?: string
   text: {
     format: {
       type: "json_schema"
@@ -316,16 +321,19 @@ const buildReviewRequest = ({
   userPrompt,
   model,
   maxOutputTokens,
+  sessionId,
 }: {
   systemPrompt: string
   userPrompt: string
   model: string
   maxOutputTokens: number
+  sessionId: string | undefined
 }): ReviewRequest => ({
   model,
   instructions: systemPrompt,
   input: userPrompt,
   maxOutputTokens,
+  ...(sessionId ? { sessionId } : {}),
   text: {
     format: {
       type: "json_schema",
@@ -763,15 +771,22 @@ export const createOpenRouterClient = ({
     for (const [ladderIndex, ladderModel] of modelLadder.entries()) {
       const nextLadderModel = modelLadder[ladderIndex + 1]
 
-      // Both are reassigned across this model's attempts. Each model starts at
-      // the full ceiling because its own endpoints decide what fits, so a
-      // context overflow lowers the ceiling only for the same model's retry
+      // All three are reassigned across this model's attempts. Each model
+      // starts at the full ceiling because its own endpoints decide what fits,
+      // so a context overflow lowers the ceiling only for the same model's retry
       let maxOutputTokens = MAX_OUTPUT_TOKENS
+      let sessionId: string | undefined
       let modelAttemptNumber = 1
       while (modelAttemptNumber <= MAX_ATTEMPTS_PER_MODEL) {
         ensureReviewTimeRemaining()
         const attemptResult = await attemptOnce(
-          buildReviewRequest({ systemPrompt, userPrompt, model: ladderModel, maxOutputTokens }),
+          buildReviewRequest({
+            systemPrompt,
+            userPrompt,
+            model: ladderModel,
+            maxOutputTokens,
+            sessionId,
+          }),
           logger,
         )
 
@@ -846,6 +861,14 @@ export const createOpenRouterClient = ({
             model: ladderModel,
             maxOutputTokens,
           })
+        }
+
+        // OpenRouter sends a repeated prompt back to the provider that answered
+        // it, so the retry of a failed attempt starts a new session and gets a
+        // provider chosen afresh. A context overflow needs no new session,
+        // because a refused request ties the prompt to no provider
+        if (retryRemains && attemptResult.kind === "failed") {
+          sessionId = randomUUID()
         }
 
         // The delay shrinks to the time left so it never outlasts the review

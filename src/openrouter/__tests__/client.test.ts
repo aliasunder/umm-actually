@@ -354,6 +354,19 @@ const sentCeilings = (stub: {
   }))
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** The model and session id of every review request sent, in order. The id is
+ *  null for a request that carries none. */
+const getSentSessions = (stub: {
+  modelCalls: { request: ReviewRequest }[]
+}): { model: string; sessionId: string | null }[] => {
+  return stub.modelCalls.map(({ request }) => ({
+    model: request.model,
+    sessionId: request.sessionId ?? null,
+  }))
+}
+
 const CEILING_RETRY_LOG = "retrying with an output ceiling that fits the endpoint's context window"
 
 /** The rejection of a request expected to fail, so its fields can be asserted. */
@@ -1253,6 +1266,61 @@ describe("requestReview", () => {
     ])
   })
 
+  it("starts a new session for each model's retry and none for its first attempt", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    const sentSessions = getSentSessions(stub)
+    expect(sentSessions).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+      { model: "deepseek/deepseek-v4.1-flash", sessionId: null },
+      { model: "deepseek/deepseek-v4.1-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+    ])
+    expect(sentSessions[1]?.sessionId).not.toBe(sentSessions[3]?.sessionId)
+  })
+
+  it.each([
+    { label: "a server error", error: makeStatusError(500) },
+    { label: "a network error", error: new Error("socket hang up") },
+  ])("starts a new session for the retry after $label", async ({ error }) => {
+    const stub = makeClientStubs({ modelResults: [{ error }, { value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentSessions(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+    ])
+  })
+
+  it("starts no new session for the retry after a context overflow", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { error: makeContextOverflowError({ contextLength: 262_144, inputTokens: 135_762 }) },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentSessions(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+    ])
+  })
+
   it("retries the same model once when the SDK rejects a non-streamed 200 body", async () => {
     const stub = makeClientStubs({
       modelResults: [{ error: makeResponseValidationError() }, { value: acceptedResult }],
@@ -1760,6 +1828,10 @@ describe("requestReview", () => {
           durationMs: STUB_CALL_DURATION_MS,
           errorSummary: null,
         },
+      ])
+      expect(getSentSessions(stub)).toEqual([
+        { model: "z-ai/glm-5.3-flash", sessionId: null },
+        { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
       ])
       expect(
         logsWithMessage(logger, "advancing to fallback model without same-model retry"),
@@ -2670,6 +2742,20 @@ describe("requestReview through the real Agent SDK", () => {
         stream: true,
       },
     ])
+  })
+
+  it("sends the retry's session id on the wire and none with the first attempt", async () => {
+    const realSdk = makeRealSdkAgent([
+      makeStreamedWireResponse(makeEmptyOutputPayload()),
+      makeStreamedWireResponse(parseAcceptedPayload()),
+    ])
+    const { client, logger } = makeClient(realSdk)
+
+    await client.requestReview(requestParams, logger)
+
+    const [firstBody, retryBody] = realSdk.sentBodies
+    expect(firstBody).not.toHaveProperty("session_id")
+    expect(retryBody).toHaveProperty("session_id", expect.stringMatching(UUID_PATTERN))
   })
 
   it("records the captured stream with an empty output as a billed empty_content attempt, then retries", async () => {
