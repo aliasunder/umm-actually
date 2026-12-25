@@ -40,26 +40,6 @@ const createGenerateFindings: CreateGenerateFindings = (
   )
 }
 
-const readCostLimit = (value: string | undefined): number => {
-  const maxCostUsd = Number(value)
-
-  if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
-    throw new Error("--max-cost-usd must be a positive number of dollars")
-  }
-  return maxCostUsd
-}
-
-const readApiKey = (): string => {
-  const apiKey = envVar.from(process.env).get("OPENROUTER_API_KEY").required().asString().trim()
-
-  // Node refuses a header with a line break and quotes the whole header in its
-  // error, which would put the key into the saved results
-  if (/\s/.test(apiKey))
-    throw new Error("OPENROUTER_API_KEY must not contain spaces or line breaks")
-
-  return apiKey
-}
-
 /** Names the engine code a result came from. Refuses uncommitted changes under
  *  src/, because two different edits would then carry the same name. */
 const readEngineVersion = (): { engineCommit: string; engineTree: string } => {
@@ -105,9 +85,14 @@ const runReplay = async (): Promise<void> => {
         ...readEngineVersion(),
         caseFile: readCaseFile(casesPath),
         configurations: readConfigurations(path),
-        openrouterApiKey: readApiKey(),
+        openrouterApiKey: envVar
+          .from(process.env)
+          .get("OPENROUTER_API_KEY")
+          .required()
+          .asString()
+          .trim(),
         savedResults: savedRuns.flatMap((run) => run.results),
-        maxCostUsd: readCostLimit(options["max-cost-usd"]),
+        maxCostUsd: Number(options["max-cost-usd"]),
         outputFolder,
         runCase: (params, caseLogger) => {
           return replayCase({ ...params, createGenerateFindings }, caseLogger)

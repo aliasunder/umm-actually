@@ -52,6 +52,7 @@ const createOutputFolder = (): string => {
 const runSet = async ({
   caseIds,
   configurations,
+  openrouterApiKey = "secret-key",
   maxCostUsd = 100,
   savedResults = [],
   outputFolder = createOutputFolder(),
@@ -59,6 +60,7 @@ const runSet = async ({
 }: {
   caseIds: string[]
   configurations: Configuration[]
+  openrouterApiKey?: string
   maxCostUsd?: number
   savedResults?: CaseResult[]
   outputFolder?: string
@@ -68,7 +70,7 @@ const runSet = async ({
     {
       caseFile: makeCaseFile(caseIds),
       configurations,
-      openrouterApiKey: "secret-key",
+      openrouterApiKey,
       engineCommit: "abc",
       engineTree: "tree",
       maxCostUsd,
@@ -231,6 +233,39 @@ describe("replaySet", () => {
         "the results of case-01 come from different versions of the case, so they cannot be compared",
       ),
     )
+    expect(started).toEqual([])
+  })
+
+  it.each([
+    {
+      label: "a key with a line break, without repeating it",
+      overrides: { openrouterApiKey: "secret\nkey" },
+      message: "the OpenRouter key must not contain spaces or line breaks",
+    },
+    {
+      label: "a missing cost limit",
+      overrides: { maxCostUsd: Number.NaN },
+      message: "the cost limit must be a positive number of dollars",
+    },
+    {
+      label: "a cost limit of zero",
+      overrides: { maxCostUsd: 0 },
+      message: "the cost limit must be a positive number of dollars",
+    },
+  ])("refuses $label before running any case", async ({ overrides, message }) => {
+    const started: string[] = []
+
+    await expect(
+      runSet({
+        caseIds: ["case-01"],
+        configurations: [makeConfiguration("main")],
+        ...overrides,
+        runCase: async ({ reviewCase }) => {
+          started.push(reviewCase.id)
+          return makeReplayedCase(0)
+        },
+      }),
+    ).rejects.toThrow(new Error(message))
     expect(started).toEqual([])
   })
 
