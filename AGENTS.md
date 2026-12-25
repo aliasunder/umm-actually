@@ -477,11 +477,9 @@ element is here because its absence measurably cost findings in live runs:
 - **Proof-of-work coupling for skippable checklists.** A check the model
   can silently skip needs a required enumeration in the `analysis` field of
   the review response schema (`src/review/finding.ts`), which the model
-  fills once per phase beside `findings`. The enumeration quotes each doc
-  sentence checked, names each changed it() with its derivable exact value
-  and, for each failure that needs a runtime state, names the entry that
-  reaches it or the line that blocks it. Skipping must be visible in the
-  output, not just discouraged.
+  fills once per phase beside `findings`. The doc-claim quotes, the per-test
+  lines and the reachability proof are the current examples. Skipping must
+  be visible in the output, not just discouraged.
 - **Single-call constraint.** Every check must be resolvable by reasoning
   over the prompt-provided files — no instruction may assume tools, test
   runs, grep, or repository access beyond the prompt context.
@@ -493,9 +491,12 @@ element is here because its absence measurably cost findings in live runs:
   plant a violation it should catch on a PR (the Self Review workflow,
   `.github/workflows/self_review.yml`, reviews each PR with the action built
   from that branch, so the PR's own instructions review it), verify the
-  catch, then revert the plant. For a rule that leaves findings out, plant
-  one it must drop and one it must keep, and review the same plants with
-  main's instructions, because a finding main never posts proves nothing.
+  catch, then revert the plant.
+- **Validate a rule that leaves findings out against main.** Plant one
+  violation the rule must drop and one it must keep. Put the same plants on
+  a PR cut from main too, so main's instructions review them. If main does
+  not post the dropped finding either, the test does not show that the rule
+  dropped it.
 
 ## CI conventions
 
