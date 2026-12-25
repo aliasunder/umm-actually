@@ -145,7 +145,7 @@ To settle a finding, reply on its thread before you push again. The next review 
 - **Silence doesn't confirm a fix:** the model is told to report a finding again when the code still has the defect or contradicts your reason. The duplicate check ([How it works](#how-it-works), step 6) usually drops that report, because it sits where the first one did.
 - **Close or similar defects:** the same check can drop a defect in another place, when it sits near an earlier finding or has much the same title.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
-- **Seeing what was left out:** search the run log for two messages. `findings the model says it left out` is the model's own list of what a reply settled, which can miss one or add one. `dedup suppressed finding` names each finding the duplicate check dropped.
+- **Seeing what was left out:** search the run log for two messages. `findings the model says it left out` is the model's own list of what a reply settled, which can miss one or add one. `dedup suppressed finding` names each finding the duplicate check dropped and the earlier one it matched.
 
 ## Non-finding filter
 

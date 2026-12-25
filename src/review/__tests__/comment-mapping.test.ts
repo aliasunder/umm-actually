@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { CommentableFile } from "../../diff/commentable-lines.js"
 import {
   buildStatusComment,
-  classifyDuplicate,
+  findDuplicateMatch,
   coalesceAnchors,
   computeAnchorKey,
   extractAnchors,
@@ -1038,7 +1038,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1046,7 +1046,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1138,7 +1138,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1146,7 +1146,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1163,7 +1163,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/config.ts",
           category: "subtle_bugs",
@@ -1171,7 +1171,7 @@ describe("isDuplicateFinding", () => {
           title: "Unguarded RRule construction outside the try catch",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1186,7 +1186,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1194,7 +1194,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing validation before database insert",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1209,7 +1209,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1233,7 +1233,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1254,7 +1254,7 @@ describe("isDuplicateFinding", () => {
       },
     ]
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1262,7 +1262,7 @@ describe("isDuplicateFinding", () => {
           title: "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike",
         },
         swapAnchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1279,7 +1279,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1288,7 +1288,7 @@ describe("isDuplicateFinding", () => {
             "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec victor whiskey",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1303,7 +1303,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1326,7 +1326,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1349,7 +1349,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1357,7 +1357,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email before access",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("positional")
   })
 
@@ -1372,7 +1372,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "subtle_bugs",
@@ -1380,7 +1380,7 @@ describe("isDuplicateFinding", () => {
           title: "Null check missing on user.email before access",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("content")
   })
 })

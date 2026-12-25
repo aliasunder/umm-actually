@@ -28,7 +28,7 @@ import {
   buildStatusComment,
   coalesceAnchors,
   extractAnchors,
-  classifyDuplicate,
+  findDuplicateMatch,
   mapFindingsToReview,
   renderBeyondDiffFinding,
   renderRejectedPathFinding,
@@ -1275,19 +1275,20 @@ const runReviewPipeline = async (
   const newFindings: AttributedFinding[] = []
   const dedupCounts = { positional: 0, content: 0, title: 0 }
   for (const finding of realFindings) {
-    const tier = classifyDuplicate(finding, existingAnchors)
+    const duplicateMatch = findDuplicateMatch(finding, existingAnchors)
 
-    if (tier) {
-      dedupCounts[tier]++
+    if (duplicateMatch) {
+      dedupCounts[duplicateMatch.tier]++
       // Logged for every tier, because nothing else in the default log names a fix
       // that did not work. The prompt lets the model report a finding again when
       // its reply says "fixed" but the defect is still there, and this check then
       // drops it as already posted
-      logger.info(`${tier}-tier dedup suppressed finding`, {
+      logger.info(`${duplicateMatch.tier}-tier dedup suppressed finding`, {
         file: finding.file,
         line: finding.line,
         category: finding.category,
         title: finding.title,
+        duplicateOf: duplicateMatch.anchor,
       })
     } else {
       newFindings.push(finding)
