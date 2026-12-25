@@ -58,11 +58,11 @@ so it costs what the same number of reviews costs.
 
 ### The files
 
-| File                                | Holds                                                                                                                                                                                      |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cases (`--cases`)                   | `inputs` every configuration starts from, and `cases`: a public repository's URL, a reviewed commit, its merge base, and the pull request's title and description as they read at the time |
-| Configurations (`--configurations`) | An array of `{ "name", "inputs" }`. Inputs use the names in `src/config.ts` (`contextBudgetTokens`). `model` and `phases` are required                                                     |
-| Claims (`--claims`)                 | `claims`: findings already judged `valid`, `rebutted` or `other`, each with its case, text and locations                                                                                   |
+| File                                | Holds                                                                                                                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cases (`--cases`)                   | `inputs` every configuration starts from, and `cases`: a public repository's URL, a reviewed commit, its merge base, and the pull request's title and description as they read at the time            |
+| Configurations (`--configurations`) | An array of `{ "name", "inputs" }`. Inputs use the names in `src/config.ts` (`contextBudgetTokens`). `model` and `phases` are required. Claims refer to the name, so give each prompt version its own |
+| Claims (`--claims`)                 | `claims`: findings already judged `valid`, `rebutted` or `other`, each with its case, text and locations                                                                                              |
 
 `scripts/replay/replay-files.ts` defines every field. Keep the files outside the
 repository, because they quote pull requests.
@@ -80,13 +80,13 @@ OPENROUTER_API_KEY=... node dist/scripts/replay/replay.js \
 - **To compare two models or settings,** list two configurations. The first is
   the "before" side. Results passed with `--results` come before new runs.
 - **To repeat a configuration,** list it twice under the same name.
-- **To compare a prompt change,** replay the same configuration on `main` and on
-  the branch, under different names. Then pass both results with `--results`,
+- **To compare a prompt change,** replay the same inputs on `main` and on the
+  branch, under different names. Then pass both results with `--results`,
   which calls no model:
 
   ```bash
   node dist/scripts/replay/replay.js --claims claims.json --out comparison \
-    --results main-results/main-run-1 --results branch-results/branch-run-1
+    --results before-results/before-run-1 --results after-results/after-run-1
   ```
 
 - **To run it with the repository's key,** start the Replay workflow on the
@@ -108,7 +108,7 @@ finish, and a call that timed out reports no cost.
     description to that claim's `otherWordings`. The command matches by shared
     words and misses about one repeat in four.
   - A new finding: add it as a claim, with the names of the configurations it was
-    `foundIn` (`main`, not the folder `main-run-1`).
+    `foundIn` (`before`, not the folder `before-run-1`).
 
   Then run the comparison again with `--results`.
 
@@ -118,7 +118,8 @@ finish, and a call that timed out reports no cost.
 - **"Change" means a chance under 5%** of a difference at least that large
   between two identical configurations. "No change shown" can still hide one: a
   change needs at least six reviews that moved, counted once per pair of runs. Add
-  more runs of each configuration to look closer.
+  more runs of each configuration to look closer. Two identical runs share only
+  about half of their valid findings, so one pair shows large effects only.
 
 ## Pull request process
 
