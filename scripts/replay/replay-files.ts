@@ -89,6 +89,7 @@ const claimSchema = z.strictObject({
   otherWordings: z
     .array(z.strictObject({ title: z.string(), description: z.string() }))
     .default([]),
+  /** Where the claim points, for the person who reads or judges it. */
   locations: z.array(z.strictObject({ file: z.string(), line: z.int().positive() })).min(1),
 })
 

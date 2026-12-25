@@ -60,7 +60,7 @@ JSON file per case with each finding's full text.
   configuration contributed.
   - A finding that repeats a known claim in new words: add its title and
     description to that claim's `otherWordings`. The command matches by shared
-    words and misses about one repeat in four.
+    words and misses about three repeats in ten.
   - A new finding: add it as a claim, with the names of the configurations it was
     `foundIn` (`before`, not the folder `before-run-1`).
 

@@ -44,10 +44,6 @@ jobs:
           REPLAY_CASES: ${{ secrets.REPLAY_CASES }}
           CONFIGURATIONS: ${{ inputs.configurations }}
         run: |
-          if [ -z "$REPLAY_CASES" ]; then
-            echo "::error::the REPLAY_CASES secret is not set"
-            exit 1
-          fi
           printf '%s' "$REPLAY_CASES" | base64 --decode | xz --decompress > "$RUNNER_TEMP/cases.json"
           printf '%s' "$CONFIGURATIONS" > "$RUNNER_TEMP/configurations.json"
 
@@ -73,5 +69,3 @@ jobs:
         with:
           name: replay-results
           path: replay-results
-          # A run that stopped before its first case has nothing to upload
-          if-no-files-found: ignore

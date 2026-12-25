@@ -1,15 +1,12 @@
 import { normalizeTitle, titleSimilarity } from "../../src/review/title-similarity.js"
-import { normalizeWorkspacePath } from "../../src/review/workspace-path.js"
 import type { Claim, ReplayedFinding } from "./replay-files.js"
 
 /** Similarity from which a finding counts as the claim, wherever it points: a
  *  repeat often names another line or file. Unrelated findings of one review
- *  stayed below 0.25 when the limits were set by hand on a replay. */
+ *  stayed below it when it was set by hand on a replay. It leans towards missing
+ *  a repeat, because a person reads what matched nothing, while a wrong match
+ *  is counted. */
 const SIMILARITY_FLOOR = 0.25
-
-/** A finding within CLOSE_LINES of the claim needs a little less. */
-const CLOSE_SIMILARITY_FLOOR = 0.2
-const CLOSE_LINES = 5
 
 type Wording = Pick<ReplayedFinding, "title" | "description">
 
@@ -37,20 +34,6 @@ const compareWordings = (left: Wording, right: Wording): number => {
   return (titleWordsShared + allWordsShared) / 2
 }
 
-/** Lines between a finding and the claim's nearest location in the same file;
- *  Infinity when the claim names no line of that file. */
-const measureLineDistance = (
-  finding: Pick<ReplayedFinding, "file" | "line">,
-  claim: Claim,
-): number => {
-  const lineDistances = claim.locations
-    .filter((location) => {
-      return normalizeWorkspacePath(location.file) === normalizeWorkspacePath(finding.file)
-    })
-    .map((location) => Math.abs(location.line - finding.line))
-  return Math.min(...lineDistances)
-}
-
 /** The known claim a replayed finding most likely repeats, or undefined. The
  *  caller passes the claims of the finding's own case. A match is a candidate
  *  for a person to read, because shared words can mislead. */
@@ -58,7 +41,7 @@ export const findMatchingClaim = ({
   finding,
   claims,
 }: {
-  finding: Pick<ReplayedFinding, "file" | "line" | "title" | "description">
+  finding: Wording
   claims: readonly Claim[]
 }): ClaimMatch | undefined => {
   const candidates = claims
@@ -66,19 +49,10 @@ export const findMatchingClaim = ({
       const similarities = [claim, ...claim.otherWordings].map((wording) => {
         return compareWordings(finding, wording)
       })
-      return {
-        claim,
-        similarity: Math.max(...similarities),
-        lineDistance: measureLineDistance(finding, claim),
-      }
+      return { claim, similarity: Math.max(...similarities) }
     })
-    .filter(({ similarity, lineDistance }) => {
-      const floor = lineDistance <= CLOSE_LINES ? CLOSE_SIMILARITY_FLOOR : SIMILARITY_FLOOR
-      return similarity >= floor
-    })
-    .toSorted((left, right) => {
-      return right.similarity - left.similarity || left.lineDistance - right.lineDistance
-    })
+    .filter(({ similarity }) => similarity >= SIMILARITY_FLOOR)
+    .toSorted((left, right) => right.similarity - left.similarity)
   const best = candidates[0]
 
   if (!best) return undefined
