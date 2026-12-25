@@ -7,7 +7,7 @@ branding:
 
 inputs:
   github_token:
-    description: Token used to fetch the diff and submit the review (a GitHub App installation token keeps the bot identity). Every comment by its account counts as the bot's own, so use an account that posts nothing else on PRs
+    description: Token used to fetch the diff and submit the review (a GitHub App installation token keeps the bot identity). Every PR comment and review thread its account starts counts as the bot's own, so use an account that posts nothing else on PRs
     required: true
   openrouter_api_key:
     description: OpenRouter API key

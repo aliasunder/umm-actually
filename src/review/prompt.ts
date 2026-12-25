@@ -328,12 +328,13 @@ leave out a defect the code still shows because of a reply, add one line to
 Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
 Do not report that an earlier finding is now addressed.`
 
-/** With every `<` escaped, a finding or a reply holds no tag, so nothing it quotes
- *  from the PR can look like a maintainer's reply. */
+/** Escapes every `<` in an earlier finding, its path and its replies.
+ *  PRIOR_BOT_COMMENTS_RULE names the maintainer_reply tag without its random
+ *  suffix, so a quoted `<maintainer_reply>` could otherwise pass for one. */
 const escapeTagOpenings = (text: string): string => text.replaceAll("<", "&lt;")
 
 /** Where the finding sits and whether its thread is resolved. An inline comment's
- *  body names no file, and the rule above depends on the place. */
+ *  body names no file, and PRIOR_BOT_COMMENTS_RULE depends on the place. */
 const renderThreadAttributes = (thread: PriorBotComment["thread"]): string => {
   if (!thread) return ""
 

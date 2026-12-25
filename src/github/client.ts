@@ -166,9 +166,9 @@ const urlResponseSchema = z.object({ html_url: z.string() })
 
 /** One page of review threads. `viewerDidAuthor` marks what the token's own
  *  identity wrote. Logins can't: GraphQL spells an App's login without the
- *  `[bot]` suffix that REST and `viewer` give it. The query reads the comment that
- *  opened a thread and its newest 100, the most GitHub returns at once, so the
- *  latest reply is always among them. */
+ *  `[bot]` suffix that REST and `viewer` give it. The query reads a thread's
+ *  opening comment and its newest 100 comments, the most GitHub returns at once.
+ *  The newest are read because the last reply decides what happens to the finding. */
 const REVIEW_THREADS_QUERY = `
 query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -216,7 +216,8 @@ const threadCommentSchema = z.object({
 
 type ThreadComment = z.infer<typeof threadCommentSchema>
 
-/** A review thread the bot opened: its finding, then every later comment. */
+/** A review thread the bot opened: its finding, then the posted replies among the
+ *  thread's newest 100 comments. */
 type BotThread = {
   finding: ThreadComment
   replies: ThreadComment[]
@@ -453,7 +454,7 @@ export const createGithubClient = (
       const { pageInfo, nodes: threads } = parsed.data.repository.pullRequest.reviewThreads
 
       for (const { isResolved, openingComment, latestComments } of threads) {
-        const [finding] = openingComment.nodes.filter(isPosted)
+        const finding = openingComment.nodes.find(isPosted)
 
         if (!finding?.viewerDidAuthor) continue
 

@@ -27,7 +27,7 @@ const SNAP_DISTANCE = 3
  *  anchor-shaped string earlier in the body (e.g. model text quoting one)
  *  must not win the extraction, or it would suppress future findings at
  *  whatever location it names. Group 1 is the dedup key. */
-const ANCHOR_PATTERN = /<!-- umm-actually:(.+?) -->\s*$/
+export const ANCHOR_PATTERN = /<!-- umm-actually:(.+?) -->\s*$/
 
 /**
  * Findings within this many lines of an existing anchor in the same
@@ -189,7 +189,8 @@ export type DuplicateMatch = {
 }
 
 /** Returns null if the finding is new. Tiers are checked most-constrained
- *  first so the tightest match wins. */
+ *  first, so the strictest tier that matches wins. Within a tier the first
+ *  matching anchor is returned, even when another one is nearer. */
 export const findDuplicateMatch = (
   finding: AnchorEntry,
   anchors: AnchorEntry[],
@@ -212,9 +213,6 @@ export const findDuplicateMatch = (
 
   return null
 }
-
-export const isDuplicateFinding = (finding: AnchorEntry, anchors: AnchorEntry[]): boolean =>
-  findDuplicateMatch(finding, anchors) !== null
 
 /** Collapses positionally overlapping anchors for the tracked-findings
  *  count. Uses positional dedup only — content similarity must not

@@ -651,7 +651,8 @@ describe("fetchBotReviewComments", () => {
           thread([
             botFinding({ body: "a finding" }),
             replyFrom("maintainer", "Not changing this."),
-            ...Array.from({ length: 99 }, () => replyFrom("outsider", "a comment")),
+            replyFrom("maintainer", "The caller checks it."),
+            ...Array.from({ length: 98 }, () => replyFrom("outsider", "a comment")),
             replyFrom("maintainer", "On reflection, this is a bug."),
           ]),
         ]),
@@ -663,7 +664,10 @@ describe("fetchBotReviewComments", () => {
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
     expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
-      { body: "a finding", maintainerReplies: ["On reflection, this is a bug."] },
+      {
+        body: "a finding",
+        maintainerReplies: ["The caller checks it.", "On reflection, this is a bug."],
+      },
     ])
   })
 

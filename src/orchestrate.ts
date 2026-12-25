@@ -28,6 +28,7 @@ import {
   buildStatusComment,
   coalesceAnchors,
   extractAnchors,
+  ANCHOR_PATTERN,
   findDuplicateMatch,
   mapFindingsToReview,
   renderBeyondDiffFinding,
@@ -138,11 +139,9 @@ const PRIOR_COMMENT_CAP = 100
 /** Strips the trailing dedup anchor from a comment body so the model
  *  doesn't see the dedup infrastructure in the prior-comments section. */
 const stripAnchorComment = (body: string): string => {
-  /** The hidden `<!-- umm-actually:… -->` anchor at the end of a comment. The
-   *  newlines before it are trimmed separately, because a pattern that starts with
-   *  `\n*` takes quadratic time on a long run of newlines. */
-  const TRAILING_ANCHOR_PATTERN = /<!-- umm-actually:.+? -->\s*$/
-  return body.replace(TRAILING_ANCHOR_PATTERN, "").trimEnd()
+  // trimEnd removes the newlines before the anchor, because a pattern that starts
+  // with `\n*` takes quadratic time on a long run of newlines
+  return body.replace(ANCHOR_PATTERN, "").trimEnd()
 }
 
 /** detail carries multi-line context (e.g. the excluded-file list) that
@@ -1278,17 +1277,19 @@ const runReviewPipeline = async (
     const duplicateMatch = findDuplicateMatch(finding, existingAnchors)
 
     if (duplicateMatch) {
-      dedupCounts[duplicateMatch.tier]++
+      const { tier, anchor: duplicateOf } = duplicateMatch
+      dedupCounts[tier]++
+
       // Logged for every tier, because nothing else in the default log names a fix
       // that did not work. The prompt lets the model report a finding again when
       // its reply says "fixed" but the defect is still there, and this check then
       // drops it as already posted
-      logger.info(`${duplicateMatch.tier}-tier dedup suppressed finding`, {
+      logger.info(`${tier}-tier dedup suppressed finding`, {
         file: finding.file,
         line: finding.line,
         category: finding.category,
         title: finding.title,
-        duplicateOf: duplicateMatch.anchor,
+        duplicateOf,
       })
     } else {
       newFindings.push(finding)
