@@ -478,9 +478,10 @@ element is here because its absence measurably cost findings in live runs:
   can silently skip needs a required enumeration in the `analysis` field of
   the review response schema (`src/review/finding.ts`), which the model
   fills once per phase beside `findings`. The enumeration quotes each doc
-  sentence checked, names each changed it() with its derivable exact value,
-  and names the entry that reaches each runtime state, or the line that
-  blocks it. Skipping must be visible in the output, not just discouraged.
+  sentence checked, names each changed it() with its derivable exact value
+  and, for each failure that needs a runtime state, names the entry that
+  reaches it or the line that blocks it. Skipping must be visible in the
+  output, not just discouraged.
 - **Single-call constraint.** Every check must be resolvable by reasoning
   over the prompt-provided files — no instruction may assume tools, test
   runs, grep, or repository access beyond the prompt context.

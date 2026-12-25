@@ -11,8 +11,8 @@
  * | `parallel`   | 1 stage, 3 phases            | 3 calls fire at once (fast)       |
  * | `sequential` | 3 stages, 3 phases (1 each)  | each call sees prior findings     |
  *
- * All three modes use the same three phase definitions — they differ only
- * in how those phases are grouped into stages.
+ * `parallel` and `sequential` share three phase definitions and differ only
+ * in how they group them into stages. `combined` uses its own single phase.
  *
  * Dimension content is written for a single-call reviewer: every check must
  * be resolvable by reasoning over the provided files — no assumption of
@@ -313,10 +313,10 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   An entry is a call site in the provided files, an input the function's own
   signature or docs accept, an input an attacker can send, a setting the code
   reads, a documented step, or an I/O call that can fail or return that
-  value. An interleaving also needs the await, callback, thread or second
-  process that lets the other step in. When a line on that path stops the
-  scenario (an early return, a schema .parse(), a default, a catch that
-  already handles the error), write
+  value. For an interleaving, <entry> also names the await, callback, thread
+  or second process that lets the other step in. When a line in that trace
+  stops the scenario (an early return, a schema .parse(), a default, a catch
+  that already handles the error), write
   <finding title> — blocked: <path>: "<line>"
   and emit no finding; a recorded block is not a silent skip.
   Wrong: report that a worker reply of nextPage: 0 skips pages, when the
@@ -327,7 +327,7 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   confidence and never blocks. A function that fails for an input its own
   signature accepts is reached through that signature, even when no provided
   caller exists or the only caller checks first. Never block because the
-  failure is rare, small or cheap, or needs the worst reasonable input size.
+  failure is rare, small, cheap or limited to the worst reasonable input size.
 - Same-pattern sweep: when a trigger fires on changed code, scan the rest
   of that file and the provided related files for other instances of the
   same pattern, including pre-existing ones. Boundary: sweep the specific

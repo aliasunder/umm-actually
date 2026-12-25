@@ -268,13 +268,13 @@ describe("REPORTING_RULES", () => {
       '- Reachability proof: when a failure_scenario needs a runtime state (a value, a setting, a call order, an interleaving), trace that scenario from its entry to the failing line and add one line to "analysis" before reporting:',
       "<finding title> — reached: <entry> → <failing line>",
       "An entry is a call site in the provided files, an input the function's own signature or docs accept, an input an attacker can send, a setting the code reads, a documented step, or an I/O call that can fail or return that value.",
-      "An interleaving also needs the await, callback, thread or second process that lets the other step in.",
-      "When a line on that path stops the scenario (an early return, a schema .parse(), a default, a catch that already handles the error), write",
+      "For an interleaving, <entry> also names the await, callback, thread or second process that lets the other step in.",
+      "When a line in that trace stops the scenario (an early return, a schema .parse(), a default, a catch that already handles the error), write",
       '<finding title> — blocked: <path>: "<line>"',
       "and emit no finding; a recorded block is not a silent skip.",
       "Wrong: report that a worker reply of nextPage: 0 skips pages, when the reply is parsed with z.int().positive().",
       'Right: no finding, and this "analysis" line: Reject a zero nextPage — blocked: src/reply.ts: "nextPage: z.int().positive()"',
-      "Boundary: only a quoted line blocks. Code you were not shown lowers confidence and never blocks. A function that fails for an input its own signature accepts is reached through that signature, even when no provided caller exists or the only caller checks first. Never block because the failure is rare, small or cheap, or needs the worst reasonable input size.",
+      "Boundary: only a quoted line blocks. Code you were not shown lowers confidence and never blocks. A function that fails for an input its own signature accepts is reached through that signature, even when no provided caller exists or the only caller checks first. Never block because the failure is rare, small, cheap or limited to the worst reasonable input size.",
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
