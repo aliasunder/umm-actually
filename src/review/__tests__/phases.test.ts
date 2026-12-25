@@ -11,7 +11,7 @@ import {
 } from "../phases.js"
 
 // Test-owned copies of the phase shapes: drift in a phase's id, section
-// order, or scope line fails here rather than passing through the resolver.
+// order, or scope titles fails here rather than passing through the resolver.
 const expectedCombinedPhase = {
   id: "combined",
   instructionSections: [
@@ -83,9 +83,9 @@ describe("resolveStages", () => {
 
 describe("buildPassScope", () => {
   it("names the covered dimensions and keeps the cross-pass bug boundary", () => {
-    expect(buildPassScope(["subtle bug patterns"])).toBe(
+    expect(buildPassScope(["code quality & conventions", "test quality & coverage"])).toBe(
       [
-        "PASS SCOPE: this pass covers subtle bug patterns. Other passes",
+        "PASS SCOPE: this pass covers code quality & conventions, test quality & coverage. Other passes",
         "cover the remaining dimensions; spend your analysis on these. Boundary: a",
         "concrete bug you notice while tracing is still reported with its real",
         "category, never dropped because it belongs to another pass.",
@@ -261,6 +261,23 @@ describe("REPORTING_RULES", () => {
     expect(normalized).toContain("No silent skipping")
     expect(normalized).toContain('prefix the description "Pre-existing:"')
     expect(normalized).toContain("No environment-specific dismissals")
+  })
+
+  it("requires an entry for every runtime state and limits what may block a finding", () => {
+    const expectedReachabilityRule = [
+      '- Reachability proof: when a failure_scenario needs a runtime state (a value, a setting, a call order, an interleaving), trace that scenario from its entry to the failing line and add one line to "analysis" before reporting:',
+      "<finding title> — reached: <entry> → <failing line>",
+      "An entry is a call site in the provided files, an input the function's own signature or docs accept, an input an attacker can send, a setting the code reads, a documented step, or a call that can fail or return that value.",
+      "For an interleaving, <entry> also names the await, callback, thread or second process that lets the other step in.",
+      "When a line stops the scenario for every entry (an early return, a schema .parse(), a default, a catch that prevents the failure), write",
+      '<finding title> — blocked: <path>: "<line>"',
+      "and emit no finding; a recorded block is not a silent skip.",
+      "Wrong: report that a worker reply of nextPage: 0 skips pages, when the same function parses the reply with z.int().positive().",
+      'Right: no finding, and this "analysis" line: Reject a zero nextPage — blocked: src/reply.ts: "nextPage: z.int().positive()"',
+      "Boundary: only a quoted line blocks. Code you were not shown lowers confidence and never blocks. A function that fails for an input its own signature accepts is reached through that signature, even when no provided caller exists or the only caller checks first. Never block because the failure is rare, small, cheap or limited to the worst reasonable input size.",
+    ].join(" ")
+
+    expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
   })
 
   it("requires same-pattern sweep when a trigger fires, with a scope boundary", () => {

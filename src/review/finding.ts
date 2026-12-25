@@ -16,7 +16,7 @@ export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
 /**
  * Validates the severity_threshold action input against the severity
  * vocabulary this module owns — the domain validates the value, config
- * validates shape only (same split as resolvePhases). Called at startup so
+ * validates shape only (same split as resolveStages). Called at startup so
  * a bad threshold crashes before any OpenRouter call.
  */
 export const resolveSeverityThreshold = (severityThresholdInput: string): FindingSeverity => {
