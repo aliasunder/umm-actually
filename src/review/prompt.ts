@@ -86,7 +86,8 @@ you were given: the provided files, the diff, the PR description, these
 instructions and any web search results.
 - high: that text shows everything the finding claims. For wrong behavior,
   that is every step from the input to the wrong result. For a convention,
-  test or documentation finding, it is the rule and the passage that breaks it.
+  test or documentation finding, it is the passage and the rule or code it
+  contradicts.
 - medium: one step rests on something that text does not show, such as a file
   you were not given, or how an outside tool, library, runtime or service
   behaves
