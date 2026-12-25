@@ -119,7 +119,9 @@ Structure triggers:
   transpose silently → named-params object.
 - !== undefined / !== null guards where 0, "", and false are not legitimate
   values for the type → truthy/falsy check. Boundary: keep the explicit
-  comparison when falsy values are meaningful for correctness.
+  comparison when falsy values are meaningful for correctness, or inside a
+  .filter() callback, where the bare comparison narrows the type and
+  filter(Boolean) does not.
 - A guard immediately followed by property access on the guarded value →
   optional chaining (value?.prop ?? fallback).
 - A callback param () => T where every call site would pass an
@@ -142,7 +144,9 @@ format's.
 
 Comments earn their place with non-obvious domain context; never restate a
 self-documenting name; a long explanatory comment is a signal to simplify
-the code instead. Regex constants get doc comments saying what they match.
+the code instead. Boundary: a why-comment on a limit, a constant or an outside
+contract (a vendor quirk, a wire format) stays. Regex constants get doc
+comments saying what they match.
 
 Built-ins over manual string surgery: split/slice/index arithmetic on URLs,
 paths, query strings, headers, or dates — check for a stdlib parser
@@ -187,7 +191,8 @@ For test files, audit each it() individually:
   test — if it is derivable, flag it: the test must assert the exact value.
   objectContaining boundary: keep when omitted fields are nondeterministic
   (timestamps, IDs), not test-owned (third-party params), or asserted
-  separately.
+  separately. A loose matcher is also enough for a second call that only
+  proves the function returns results when the guard under test does not fire.
   Wrong (passes even when the resolved value is not the intended one):
     expect(phases).toHaveLength(1)
     expect(phases[0]?.id).toBeTruthy()
@@ -223,6 +228,10 @@ For production files, find coverage gaps — classify each change:
 Report each gap with the specific untested scenario. In changed test files,
 flag coverage regressions: removed it() blocks, weakened assertions (toBe →
 toBeDefined, exact match → toContain), and skipped or commented-out tests.
+Flag an existing test whose expected outcome changed while the PR description
+says behavior stays the same (a refactor, a rename), also when it() blocks
+were folded into it.each. Boundary: a stricter assertion of the same outcome
+is not a change, and neither is one the description names.
 Filter and exclusion tests must seed data both inside AND outside the filter
 — exclusion is half the behavior.
 
@@ -261,7 +270,10 @@ Buffer.from() or DataView without byteOffset/byteLength (the one-arg form
 silently reads the whole backing buffer when the array is a subarray view).
 (d) Boundary and off-by-one — empty inputs; zero and one; inclusive vs
 exclusive ranges in slice, substring, and LIMIT/OFFSET; a truncation
-indicator ("N+") must fetch limit + 1 to detect overflow.
+indicator ("N+") must fetch limit + 1 to detect overflow; a "> 0" test on
+indexOf, lastIndexOf, findIndex or search, which drops a match at position 0
+(the test is ">= 0" or "!== -1") unless the code says position 0 is left out
+on purpose, as for a dotfile.
 (e) Behavioral asymmetry — sibling code paths handling the same input
 variant differently; merge points combining parallel sources (cache + DB,
 two search modes) must apply filters and limits equivalently to each source
@@ -270,12 +282,19 @@ encodes structure and trimEnd() was meant); the same parameter defaulting
 differently across functions with no documented reason; config defaults
 diverging across layers (compose files, .env examples, generated templates,
 the config parser) — note "\${VAR:-}" yields an empty string, which bypasses
-code-level defaults that only apply when the var is absent.
+code-level defaults that only apply when the var is absent; a module-level
+variable that keeps one value computed from a parameter and returns it to
+later calls whatever they pass (cached ??= read(path)). Boundary: a Map keyed
+by that parameter, or a function that takes none.
 (f) Input validation and error paths — unexpected parameter combinations
 that silently fall through where an error or early return is needed;
 case-sensitive comparisons on identifiers that arrive in mixed case (URLs,
 extensions, headers); error messages leaking internal paths or
-implementation state to clients.
+implementation state to clients; a failed read, parse or lookup whose fallback
+(a catch, "??") selects the branch that deletes, overwrites, skips a check or
+grants access — "not set" (ENOENT, an absent key) may take that default,
+"could not read" (EACCES, a parse error) must fail or take the branch that
+changes nothing.
 (g) Platform, encoding, and time — line handling that assumes \\n on
 possibly-CRLF content; timezone-naive or mixed UTC/local date logic;
 length/slice on multi-byte characters; TOCTOU gaps between stat/readdir and
@@ -340,6 +359,23 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   signature accepts is reached through that signature, even when no provided
   caller exists or the only caller checks first. Never block because the
   failure is rare, small, cheap or limited to the worst reasonable input size.
+- Removed lines: a diff line marked "-" is gone after this change, so never
+  describe it as present or added.
+- Missing is a claim to check: before you report that a test, document,
+  comment or description lacks something, or that an edit dropped it, look for
+  it in the provided files.
+  For a test, that is an assertion about the same case, in any provided test
+  file, that would fail in your failure_scenario. A test that only runs the
+  same code does not count.
+  For text, that is the same section, the place it links to, or the comment on
+  the constant it names: where the reader who needs it looks next.
+  When you find it, write the blocked: line above, quoting it, and emit no
+  finding. Otherwise name the files you searched in that finding's "analysis"
+  line.
+  Boundary: this rule does not cover a weak assertion or an unrealistic
+  fixture, so report those as usual. A fact stated only for other readers does
+  not count. Text that the conventions file requires in that place, and two
+  passages that contradict each other, are findings.
 - Same-pattern sweep: when a trigger fires on changed code, scan the rest
   of that file and the provided related files for other instances of the
   same pattern, including pre-existing ones. Boundary: sweep the specific

@@ -150,6 +150,18 @@ describe("DIMENSION_CODE_QUALITY", () => {
     expect(normalized).toContain("URL.parse(req.originalUrl")
   })
 
+  it("exempts the comparison that narrows a .filter() callback from the truthy-check trigger", () => {
+    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
+      "Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or inside a .filter() callback, where the bare comparison narrows the type and filter(Boolean) does not.",
+    )
+  })
+
+  it("keeps why-comments out of the long-comment signal", () => {
+    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
+      "a long explanatory comment is a signal to simplify the code instead. Boundary: a why-comment on a limit, a constant or an outside contract (a vendor quirk, a wire format) stays.",
+    )
+  })
+
   it("carries docs and comment concision triggers with a trim-safety boundary", () => {
     const normalized = DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")
     expect(normalized).toContain(
@@ -176,6 +188,18 @@ describe("DIMENSION_TEST_QUALITY", () => {
       "objectContaining boundary: keep when omitted fields are nondeterministic",
     )
     expect(normalized).toContain("not test-owned (third-party params)")
+  })
+
+  it("accepts a loose matcher on the second call that proves a guard caused an empty result", () => {
+    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
+      "A loose matcher is also enough for a second call that only proves the function returns results when the guard under test does not fire.",
+    )
+  })
+
+  it("flags an expected outcome that changed under a description of unchanged behavior", () => {
+    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
+      "Flag an existing test whose expected outcome changed while the PR description says behavior stays the same (a refactor, a rename), also when it() blocks were folded into it.each. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the description names.",
+    )
   })
 
   it("names all four two-bar traps including wrong-item", () => {
@@ -213,6 +237,24 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
       "apply filters and limits equivalently to each source BEFORE merging",
     )
     expect(normalized).toContain("TOCTOU gaps between stat/readdir")
+  })
+
+  it("flags position searches whose guard drops a match at position 0", () => {
+    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
+      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (the test is ">= 0" or "!== -1") unless the code says position 0 is left out on purpose, as for a dotfile.',
+    )
+  })
+
+  it("flags a cached value that ignores the parameter it was computed from", () => {
+    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
+      "a module-level variable that keeps one value computed from a parameter and returns it to later calls whatever they pass (cached ??= read(path)). Boundary: a Map keyed by that parameter, or a function that takes none.",
+    )
+  })
+
+  it("flags a failed read that falls back to the destructive branch", () => {
+    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
+      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access — "not set" (ENOENT, an absent key) may take that default, "could not read" (EACCES, a parse error) must fail or take the branch that changes nothing.',
+    )
   })
 
   it("requires mechanism language to be earned by the implementation", () => {
@@ -262,6 +304,32 @@ describe("REPORTING_RULES", () => {
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
+  })
+
+  it("says a removed diff line is gone after the change", () => {
+    expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
+      '- Removed lines: a diff line marked "-" is gone after this change, so never describe it as present or added.',
+    )
+  })
+
+  it("requires a search before a missing-claim finding, and says what does not count as found", () => {
+    const expectedMissingClaimRule = [
+      "- Missing is a claim to check: before you report that a test, document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
+      "For a test, that is an assertion about the same case, in any provided test file, that would fail in your failure_scenario. A test that only runs the same code does not count.",
+      "For text, that is the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
+      'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise name the files you searched in that finding\'s "analysis" line.',
+      "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact stated only for other readers does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
+    ].join(" ")
+
+    expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedMissingClaimRule)
+  })
+
+  it("defines the blocked: line before the missing-claim rule points back to it", () => {
+    const blockedLinePosition = REPORTING_RULES.indexOf('blocked: <path>: "<line>"')
+    const missingClaimPosition = REPORTING_RULES.indexOf("write the blocked: line above")
+
+    expect(blockedLinePosition).toBeGreaterThanOrEqual(0)
+    expect(missingClaimPosition).toBeGreaterThan(blockedLinePosition)
   })
 
   it("requires same-pattern sweep when a trigger fires, with a scope boundary", () => {
