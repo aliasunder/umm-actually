@@ -760,7 +760,7 @@ describe("requestReview", () => {
             outcome: "empty_content",
             ...ACCEPTED_USAGE,
             durationMs: STUB_CALL_DURATION_MS,
-            errorSummary: "review has no findings and a blank analysis",
+            errorSummary: "review has no findings and no account of what was checked",
           },
           {
             model: "z-ai/glm-5.3-flash",
@@ -783,7 +783,7 @@ describe("requestReview", () => {
       outcome: "empty_content" as const,
       ...ACCEPTED_USAGE,
       durationMs: STUB_CALL_DURATION_MS,
-      errorSummary: "review has no findings and a blank analysis",
+      errorSummary: "review has no findings and no account of what was checked",
     }
 
     await expect(
@@ -791,7 +791,7 @@ describe("requestReview", () => {
     ).rejects.toThrow(
       new ReviewRequestError({
         message:
-          "review request failed after 2 attempt(s): z-ai/glm-5.3-flash: empty_content (review has no findings and a blank analysis); z-ai/glm-5.3-flash: empty_content (review has no findings and a blank analysis)",
+          "review request failed after 2 attempt(s): z-ai/glm-5.3-flash: empty_content (review has no findings and no account of what was checked); z-ai/glm-5.3-flash: empty_content (review has no findings and no account of what was checked)",
         attempts: [blankAttempt, blankAttempt],
         keyRejected: false,
       }),
