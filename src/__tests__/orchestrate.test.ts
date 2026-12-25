@@ -4356,7 +4356,12 @@ index 3333333..4444444 100644
       expect(priorBotCommentsFrom(stubs)).toEqual([
         {
           body: "**Fix null check**\n\nDescription.",
-          thread: { isResolved: true, maintainerReplies: ["Fixed in abc1234."] },
+          thread: {
+            path: "src/greeter.ts",
+            line: 99,
+            isResolved: true,
+            maintainerReplies: ["Fixed in abc1234."],
+          },
         },
         { body: "finding text", thread: null },
       ])

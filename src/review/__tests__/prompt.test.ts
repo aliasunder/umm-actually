@@ -601,17 +601,24 @@ ${PRIOR_BOT_COMMENTS_RULE}
     expect(userPrompt).not.toContain("maintainer")
   })
 
-  it("sends each prior finding with its thread's state and the maintainers' replies, after the rule", () => {
+  it("sends each prior finding with its place, its thread's state and the maintainers' replies, after the rule", () => {
     const userPrompt = buildUserPrompt({
       ...makeUserPromptParts(),
       priorBotComments: [
         {
           body: "**Fix null check**\n\nDescription here.",
-          thread: { isResolved: true, maintainerReplies: ["Fixed in abc1234."] },
+          thread: {
+            path: "src/greeter.ts",
+            line: 12,
+            isResolved: true,
+            maintainerReplies: ["Fixed in abc1234."],
+          },
         },
         {
           body: "**Sanitize input**",
           thread: {
+            path: 'src/a"b.ts',
+            line: null,
             isResolved: false,
             maintainerReplies: [
               "Not changing this: the caller checks it.",
@@ -619,7 +626,10 @@ ${PRIOR_BOT_COMMENTS_RULE}
             ],
           },
         },
-        { body: "**Close the handle**", thread: { isResolved: false, maintainerReplies: [] } },
+        {
+          body: "**Close the handle**",
+          thread: { path: "src/caller.ts", line: 3, isResolved: false, maintainerReplies: [] },
+        },
         { body: "**Update the guide**", thread: null },
       ],
     })
@@ -629,7 +639,7 @@ ${PRIOR_BOT_COMMENTS_RULE}
 
 ${PRIOR_BOT_COMMENTS_RULE}
 <prior_bot_comments-abc123def456>
-<posted_finding-abc123def456 thread="resolved">
+<posted_finding-abc123def456 path="src/greeter.ts" line="12" thread="resolved">
 **Fix null check**
 
 Description here.
@@ -637,7 +647,7 @@ Description here.
 Fixed in abc1234.
 </maintainer_reply-abc123def456>
 </posted_finding-abc123def456>
-<posted_finding-abc123def456 thread="open">
+<posted_finding-abc123def456 path="src/a&quot;b.ts" thread="open">
 **Sanitize input**
 <maintainer_reply-abc123def456>
 Not changing this: the caller checks it.
@@ -646,7 +656,7 @@ Not changing this: the caller checks it.
 On reflection, fixed.
 </maintainer_reply-abc123def456>
 </posted_finding-abc123def456>
-<posted_finding-abc123def456 thread="open">
+<posted_finding-abc123def456 path="src/caller.ts" line="3" thread="open">
 **Close the handle**
 </posted_finding-abc123def456>
 <posted_finding-abc123def456>

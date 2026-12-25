@@ -471,6 +471,7 @@ describe("fetchBotReviewComments", () => {
 
   const threadComment = (overrides: Record<string, unknown>) => ({
     viewerDidAuthor: false,
+    state: "SUBMITTED",
     author: { __typename: "User", login: "maintainer" },
     body: "a comment",
     createdAt: REPLY_TIME,
@@ -595,6 +596,30 @@ describe("fetchBotReviewComments", () => {
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
     expect(comments.map((comment) => comment.body)).toEqual(["real finding"])
+  })
+
+  it("leaves out the drafts a personal token's owner has not sent", async () => {
+    const owner = { viewerDidAuthor: true, author: { __typename: "User", login: "owner" } }
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        threadsPage([
+          thread([
+            threadComment({ ...owner, body: "a finding" }),
+            threadComment({ ...owner, body: "a sent reply" }),
+            threadComment({ ...owner, body: "a draft reply", state: "PENDING" }),
+          ]),
+          thread([threadComment({ ...owner, body: "a draft comment", state: "PENDING" })]),
+        ]),
+      ],
+      permissionResponses: { owner: permission("admin") },
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+    expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
+      { body: "a finding", maintainerReplies: ["a sent reply"] },
+    ])
   })
 
   describe("which replies count", () => {

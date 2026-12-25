@@ -19,8 +19,16 @@ export type PromptFile = {
 /** A finding the bot posted on this PR before, and what happened to it since. */
 export type PriorBotComment = {
   body: string
-  /** Null for a finding posted as an issue comment, which opens no thread. */
-  thread: { isResolved: boolean; maintainerReplies: string[] } | null
+  /** Null for a finding posted as an issue comment, which opens no thread and
+   *  names its place in the body. */
+  thread: {
+    path: string
+    /** Null once the thread is outdated, since its old line number would point
+     *  at other code. */
+    line: number | null
+    isResolved: boolean
+    maintainerReplies: string[]
+  } | null
 }
 
 /** ~4 chars per token — the standard rough heuristic; we only need order-of-magnitude. */
@@ -322,6 +330,17 @@ leave out a defect the code still shows because of a reply, add one line to
 Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
 Do not report that an earlier finding is now addressed.`
 
+/** Where the finding sits and whether its thread is resolved. An inline comment's
+ *  body names no file, and the rule above depends on the place. */
+const renderThreadAttributes = (thread: PriorBotComment["thread"]): string => {
+  if (!thread) return ""
+
+  const pathAttribute = ` path="${escapeAttributeValue(thread.path)}"`
+  const lineAttribute = thread.line ? ` line="${thread.line}"` : ""
+  const threadState = thread.isResolved ? "resolved" : "open"
+  return `${pathAttribute}${lineAttribute} thread="${threadState}"`
+}
+
 /** The finding and each reply get suffixed tags of their own, so text a finding
  *  quotes from the PR can't pass for a maintainer's reply. */
 const renderPriorBotComment = (
@@ -330,12 +349,10 @@ const renderPriorBotComment = (
 ): string => {
   const findingTag = `posted_finding-${delimiterNonce}`
   const replyTag = `maintainer_reply-${delimiterNonce}`
-  const threadState = thread?.isResolved ? "resolved" : "open"
-  const threadAttribute = thread ? ` thread="${threadState}"` : ""
   const replies = thread?.maintainerReplies ?? []
 
   return [
-    `<${findingTag}${threadAttribute}>`,
+    `<${findingTag}${renderThreadAttributes(thread)}>`,
     body,
     ...replies.map((reply) => `<${replyTag}>\n${reply}\n</${replyTag}>`),
     `</${findingTag}>`,
