@@ -445,15 +445,27 @@ files. Prefer SDK-provided types over redefining shapes.
 
 ## Review instruction authoring
 
-The bot's system-prompt instructions live in `src/review/phases.ts`
-(the `DIMENSION_*` prompt constants, the per-phase pass-scope line, the
-reporting rules, and the phase groups each value of the `phases` input
-dispatches) and `src/review/prompt.ts` (identity/scope, proof-of-work,
-severity rubric, output discipline).
+The bot's instructions live in `src/review/phases.ts` (the `DIMENSION_*`
+prompt constants, the reporting rules, the pass-scope text, and the phase
+groups each value of the `phases` input dispatches) and `src/review/prompt.ts`
+(identity/scope, proof-of-work, severity rubric, output discipline).
 
-**Phase/stage mechanics:** a phase is one model call carrying a set of
-review dimensions. A stage groups the phases that run concurrently; stages
-run in order, and each later stage sees the earlier stages' findings.
+**What each call sends:** every phase of a review sends the same system prompt
+and the same first message, so the provider can read them from its cache.
+
+- `buildSystemPrompt` and `buildUserPrompt` take nothing that differs between
+  phases.
+- Text for one phase goes in its `pass` in `phases.ts`, which
+  `buildPassMessage` renders into a second message after the PR metadata and
+  the earlier findings.
+- A pass repeats its own checklists there, so a `DIMENSION_*` constant loads in
+  every call and a second time in the pass that owns it.
+- `combined` has no pass and sends no second message.
+
+**Phase/stage mechanics:** a phase is one model call covering a set of
+review dimensions. A stage groups the phases that run concurrently, its first
+phase starting up to 20 seconds ahead of the others; stages run in order, and
+each later stage sees the earlier stages' findings.
 `combined` = 1 stage, 1 phase; `parallel` = 1 stage, 3 phases;
 `sequential` = 3 stages, 3 phases (1 each). The dispatch stack is
 `runStages` → `runStage` → `runPhase` in `src/review/run-stages.ts`;

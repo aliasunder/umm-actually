@@ -37,6 +37,13 @@ suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
 cannot break out of the wrapper into instruction position — injected text
 always stays visibly inside the untrusted-content block.
 
+A review split into three model calls (the `phases` input) ends each call with a
+message that names the call's part of the review and repeats its instructions.
+That message also holds the PR's title and description and, under `sequential`,
+the earlier calls' findings. They sit ahead of the instructions, in tags whose
+suffix no earlier call has seen. The system prompt keeps its own copy of the
+instructions.
+
 ## Reporting a vulnerability
 
 Please report security issues through
