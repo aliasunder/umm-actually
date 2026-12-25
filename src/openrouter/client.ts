@@ -14,6 +14,7 @@ export type AttemptOutcome =
   | "api_error"
   | "timeout"
   | "empty_content"
+  | "no_reasoning"
   | "response_incomplete"
   | "invalid_json"
   | "schema_mismatch"
@@ -344,12 +345,20 @@ const buildReviewRequest = ({
   },
 })
 
+/** A completed model call, as the log lines name it. */
+type BilledGeneration = {
+  /** Finds the call in OpenRouter's activity log. */
+  generationId: string
+  /** Null when the call reported no usage. */
+  reasoningTokens: number | null
+}
+
 type SingleAttempt =
   | {
       kind: "accepted"
       review: ReviewResponse
       routedModel: string
-      generationId: string
+      generation: BilledGeneration
       attempt: ModelAttempt
     }
   | {
@@ -358,8 +367,8 @@ type SingleAttempt =
       retryable: boolean
       /** An auth or credit status. The key fails for every model, so the ladder stops. */
       keyRejected: boolean
-      /** The generation the attempt billed, when a model call completed. */
-      generationId: string | null
+      /** Null when no model call completed. */
+      generation: BilledGeneration | null
     }
   | {
       kind: "context_overflow"
@@ -399,12 +408,12 @@ export class ReviewRequestError extends Error {
 
 /** The generation a failed attempt billed. A context overflow is an HTTP 400,
  *  so its call never completed. */
-const getBilledGenerationId = (
+const getBilledGeneration = (
   attemptResult: Exclude<SingleAttempt, { kind: "accepted" }>,
-): string | null => {
+): BilledGeneration | null => {
   switch (attemptResult.kind) {
     case "failed":
-      return attemptResult.generationId
+      return attemptResult.generation
     case "context_overflow":
       return null
   }
@@ -458,7 +467,12 @@ const attemptFromRejection = ({
   // A call the SDK reported as completed was billed, even when the SDK then
   // rejected its final response
   const reportedUsage = getReportedCallUsage(completedCall)
-  const generationId = completedCall?.responseId ?? null
+  const generation: BilledGeneration | null = completedCall
+    ? {
+        generationId: completedCall.responseId,
+        reasoningTokens: completedCall.usage?.reasoningTokens ?? null,
+      }
+    : null
 
   // attemptFromResponse records a response with no text as empty_content, so
   // an empty final turn takes the same outcome and retries like any
@@ -477,7 +491,7 @@ const attemptFromRejection = ({
       },
       retryable: true,
       keyRejected: false,
-      generationId,
+      generation,
     }
   }
 
@@ -513,7 +527,7 @@ const attemptFromRejection = ({
     attempt,
     retryable: !isStructuralClientError,
     keyRejected,
-    generationId,
+    generation,
   }
 }
 
@@ -531,8 +545,34 @@ const isBlankReview = (review: ReviewResponse): boolean => {
   return realFindings.length === 0 && review.analysis.trim().length < MIN_ANALYSIS_CHARACTERS
 }
 
+/** The models that reason about every review when a provider runs them
+ *  properly, by the name a response gives them. Any other model may answer
+ *  without reasoning, so its count proves nothing. */
+const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set(["z-ai/glm-5.3-flash"])
+
+/** The highest reasoning token count of an answer that skipped its reasoning.
+ *  Such answers report 0 or 1; a review that was reasoned about reports more
+ *  than 1,000. */
+const MAX_SKIPPED_REASONING_TOKENS = 1
+
+const getReasoningTokens = (response: ResponsesResult): number | null => {
+  return response.usage?.outputTokensDetails.reasoningTokens ?? null
+}
+
+/** Some providers return a well-formed review without running the model's
+ *  reasoning. Accepted, it would report a clean pass over code the model
+ *  hardly considered. */
+const hasSkippedReasoning = (response: ResponsesResult): boolean => {
+  const reasoningTokens = getReasoningTokens(response)
+
+  if (reasoningTokens === null) return false
+  return (
+    ALWAYS_REASONING_MODELS.has(response.model) && reasoningTokens <= MAX_SKIPPED_REASONING_TOKENS
+  )
+}
+
 /** The attempt a resolved SDK call records: accepted, or failed with the
- *  outcome that names why its text is not a review. */
+ *  outcome that names why its answer is not a usable review. */
 const attemptFromResponse = ({
   model,
   response,
@@ -552,6 +592,12 @@ const attemptFromResponse = ({
     costUsd: response.usage?.cost ?? null,
     durationMs: completedCall?.durationMs ?? null,
   }
+
+  // A Responses result's `id` is its generation id (`gen-…`)
+  const generation: BilledGeneration = {
+    generationId: response.id,
+    reasoningTokens: getReasoningTokens(response),
+  }
   const failedAttempt = ({
     outcome,
     errorSummary,
@@ -563,7 +609,7 @@ const attemptFromResponse = ({
     attempt: { model, outcome, ...usage, errorSummary },
     retryable: true,
     keyRejected: false,
-    generationId: response.id,
+    generation,
   })
   const failedValidation = (outcome: AttemptOutcome, errorSummary: string): SingleAttempt => {
     // The provider stopped the response early, at the output ceiling or a
@@ -611,13 +657,20 @@ const attemptFromResponse = ({
     )
   }
 
+  // Not failedValidation: the review is whole, so an early stop by the
+  // provider is not what was wrong with it
+  if (hasSkippedReasoning(response)) {
+    return failedAttempt({
+      outcome: "no_reasoning",
+      errorSummary: `the provider reported a reasoning token count of ${generation.reasoningTokens}`,
+    })
+  }
+
   return {
     kind: "accepted",
     review: parsedReview.data,
     routedModel: response.model,
-
-    // A Responses result's `id` is its generation id (`gen-…`)
-    generationId: response.id,
+    generation,
     attempt: { model, outcome: "accepted", ...usage, errorSummary: null },
   }
 }
@@ -725,7 +778,7 @@ export const createOpenRouterClient = ({
           },
           retryable: true,
           keyRejected: false,
-          generationId: null,
+          generation: null,
         }
       case "rejected":
         return attemptFromRejection({
@@ -795,7 +848,7 @@ export const createOpenRouterClient = ({
           logger.info("review response accepted", {
             model: ladderModel,
             routedModel: attemptResult.routedModel,
-            generationId: attemptResult.generationId,
+            ...attemptResult.generation,
             totalAttemptCount: attempts.length,
           })
           return {
@@ -807,16 +860,12 @@ export const createOpenRouterClient = ({
 
         attempts.push(attemptResult.attempt)
 
-        // The generation id lets an operator look up a billed failed attempt
-        // on OpenRouter; an attempt with no completed call has none
-        const billedGenerationId = getBilledGenerationId(attemptResult)
-
         logger.warn("review attempt failed", {
           model: ladderModel,
           modelAttemptNumber,
           outcome: attemptResult.attempt.outcome,
           errorSummary: attemptResult.attempt.errorSummary,
-          ...(billedGenerationId ? { generationId: billedGenerationId } : {}),
+          ...getBilledGeneration(attemptResult),
         })
 
         if (attemptResult.kind === "failed" && attemptResult.keyRejected) {
