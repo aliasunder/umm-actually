@@ -23,6 +23,8 @@ its callers, and pre-existing bugs in traced code are valid findings.
 action.yml                 # action metadata — inputs/outputs, runs.using: docker
 Dockerfile                 # multi-stage: build (tsc) → slim runtime
 fixtures/                  # test fixtures (event payloads, sample diff, LLM responses)
+scripts/
+  replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (CONTRIBUTING.md → Replaying past reviews); not part of the action image
 src/
   main.ts                  # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
   config.ts                # action inputs → validated ActionConfig
@@ -38,9 +40,11 @@ src/
 ## Module layering
 
 Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
-`context/`) → composition (`orchestrate.ts`) → entry point (`main.ts`). Only
-`main.ts` constructs SDK clients and touches real `process.env`, except that
-`logger.ts` reads `LOG_LEVEL`. A pure module importing an I/O module is a
+`context/`) → composition (`orchestrate.ts`) → entry points (`main.ts` for the
+action, `scripts/replay/replay.ts` for the replay command). Only the entry
+points construct SDK clients and touch real `process.env`, except that
+`logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
+module importing an I/O module is a
 backwards dependency and a bug — enforced by a
 `@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
 (type-only imports are allowed; they're erased at compile time). Tests are

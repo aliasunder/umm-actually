@@ -214,9 +214,9 @@ describe("replayCase", { timeout: GIT_TEST_TIMEOUT_MS }, () => {
     ])
   })
 
-  it("identifies the posted record when a more severe twin was filtered out", async () => {
+  it("identifies the posted record when an earlier phase's twin was filtered out", async () => {
     // The engine drops a finding whose own scenario says nothing fails
-    const droppedTwin = makeFinding({ severity: "high", failure_scenario: "None." })
+    const droppedTwin = makeFinding({ failure_scenario: "None." })
     const { findings } = await replay(
       createStubModel({
         "correctness-security": [droppedTwin],
@@ -225,8 +225,8 @@ describe("replayCase", { timeout: GIT_TEST_TIMEOUT_MS }, () => {
       { phases: "parallel" },
     )
 
-    expect(findings.map(({ phase, severity }) => ({ phase, severity }))).toEqual([
-      { phase: "subtle-bugs", severity: "low" },
+    expect(findings.map(({ phase, failureScenario }) => ({ phase, failureScenario }))).toEqual([
+      { phase: "subtle-bugs", failureScenario: "One event counts as two." },
     ])
   })
 

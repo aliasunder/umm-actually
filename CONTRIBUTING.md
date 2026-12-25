@@ -39,9 +39,9 @@ points:
 
 - Functional style, immutable by default; no `any`, no `as`, no `!` — runtime
   guards and Zod narrowing instead
-- Pure modules (`diff/`, `review/`) never import I/O modules; only `main.ts`
-  constructs SDK clients and touches `process.env`, except that `logger.ts`
-  reads `LOG_LEVEL`
+- Pure modules (`diff/`, `review/`) never import I/O modules; only the entry
+  points (`main.ts`, `scripts/replay/replay.ts`) construct SDK clients and touch
+  `process.env`, except that `logger.ts` reads `LOG_LEVEL`
 - Use the official SDKs (`@actions/core`, `@actions/github`,
   `@openrouter/agent`, `@openrouter/sdk` (installed by `@openrouter/agent`) for
   Responses result and error shapes and the `HTTPClient` fetcher in tests,
@@ -49,6 +49,65 @@ points:
 - Relative imports carry explicit `.js` extensions (ESM runtime requirement)
 - Tests are behavioral specs: one focused `it()` per behavior, exact
   assertions, `const` per test
+
+## Replaying past reviews
+
+To see what a prompt or model change does to reviews before it ships, replay past
+pull requests through the engine. A replay posts nothing. It calls real models,
+so it costs what the same number of reviews costs.
+
+### The files
+
+| File                                | Holds                                                                                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cases (`--cases`)                   | `inputs` every configuration starts from, and `cases`: a public repository's URL, a reviewed commit, its merge base, and the pull request's title and description as they read at the time |
+| Configurations (`--configurations`) | An array of `{ "name", "inputs" }`. Inputs use the names in `src/config.ts` (`contextBudgetTokens`). `model` and `phases` are required                                                     |
+| Claims (`--claims`)                 | `claims`: findings already judged `valid`, `rebutted` or `other`, each with its case, text and locations                                                                                   |
+
+`scripts/replay/replay-files.ts` defines every field. Keep the files outside the
+repository, because they quote pull requests.
+
+### Running a replay
+
+```bash
+npm run build
+OPENROUTER_API_KEY=... node dist/scripts/replay/replay.js \
+  --cases cases.json --claims claims.json \
+  --configurations configurations.json --max-cost-usd 10 \
+  --out replay-results
+```
+
+- **To compare two models or settings,** list two configurations.
+- **To repeat a configuration,** list it twice under the same name.
+- **To compare a prompt change,** replay the same configuration on `main` and on
+  the branch, under different names. Then pass both results with `--results`,
+  which calls no model:
+
+  ```bash
+  node dist/scripts/replay/replay.js --claims claims.json --out comparison \
+    --results main-results/main-run-1 --results branch-results/branch-run-1
+  ```
+
+- **To run it with the repository's key,** start the Replay workflow on the
+  branch and download its `replay-results` artifact. The workflow reads the cases
+  from the `REPLAY_CASES` secret, which holds the output of
+  `xz --stdout cases.json | base64`.
+
+`--max-cost-usd` stops new cases from starting. Cases already running still
+finish, and a call that timed out reports no cost.
+
+### Reading the comparison
+
+`comparison.md` lists what each run found, by phase, severity and case.
+
+- **A match is a candidate.** The command matches a finding to a claim by file,
+  line and shared words. Read the matches before you rely on them.
+- **Judge the unjudged findings.** They match no known claim. Read each one
+  against the code, on both sides, and add it to the claims with the
+  configurations it was `foundIn`. Then run the comparison again.
+- **"Change" means a chance under 5%** of a difference at least that large
+  between two identical configurations. "No change shown" can still hide a small
+  one. Add more runs of each configuration to look closer.
 
 ## Pull request process
 

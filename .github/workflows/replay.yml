@@ -1,0 +1,80 @@
+name: Replay
+
+# Runs the review engine of the chosen branch over a set of past pull requests
+# and uploads what it would have posted. It posts nothing. CONTRIBUTING.md
+# explains the inputs and how to read the results.
+on:
+  workflow_dispatch:
+    inputs:
+      configurations:
+        description: "JSON array of { name, inputs }; inputs must set model and phases"
+        required: true
+        type: string
+      max_cost_usd:
+        description: Start no new case once this many dollars are recorded
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    # Fifteen minutes past the replay step's own limit, so a replay that is cut
+    # off still leaves time to upload its finished cases
+    timeout-minutes: 215
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # The case file holds pull request text, so it lives in a secret instead
+      # of the repository, compressed to fit the 48 KB secret limit
+      - name: Write the replay files
+        env:
+          REPLAY_CASES: ${{ secrets.REPLAY_CASES }}
+          CONFIGURATIONS: ${{ inputs.configurations }}
+        run: |
+          if [ -z "$REPLAY_CASES" ]; then
+            echo "::error::the REPLAY_CASES secret is not set"
+            exit 1
+          fi
+          printf '%s' "$REPLAY_CASES" | base64 --decode | xz --decompress > "$RUNNER_TEMP/cases.json"
+          printf '%s' "$CONFIGURATIONS" > "$RUNNER_TEMP/configurations.json"
+
+      - name: Replay
+        # Two configurations of 15 cases, four at a time, take about an hour,
+        # and 190 minutes if every review uses its whole 25-minute deadline
+        timeout-minutes: 200
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY }}
+          MAX_COST_USD: ${{ inputs.max_cost_usd }}
+        run: |
+          node dist/scripts/replay/replay.js \
+            --cases "$RUNNER_TEMP/cases.json" \
+            --configurations "$RUNNER_TEMP/configurations.json" \
+            --max-cost-usd "$MAX_COST_USD" \
+            --out replay-results
+
+      # always(): finished cases are paid for, so a failed, timed-out or
+      # cancelled replay uploads them too
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: replay-results
+          path: replay-results
+          # A run that stopped before its first case has nothing to upload
+          if-no-files-found: ignore
