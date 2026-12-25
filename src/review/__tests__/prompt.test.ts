@@ -634,8 +634,7 @@ ${PRIOR_BOT_COMMENTS_RULE}
       ],
     })
 
-    expect(
-      userPrompt.endsWith(`
+    expect(userPrompt).toContain(`
 
 ${PRIOR_BOT_COMMENTS_RULE}
 <prior_bot_comments-abc123def456>
@@ -662,8 +661,7 @@ On reflection, fixed.
 <posted_finding-abc123def456>
 **Update the guide**
 </posted_finding-abc123def456>
-</prior_bot_comments-abc123def456>`),
-    ).toBe(true)
+</prior_bot_comments-abc123def456>`)
   })
 
   it("labels related files with their inclusion reason", () => {

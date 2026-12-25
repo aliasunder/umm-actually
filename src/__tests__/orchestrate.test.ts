@@ -4164,6 +4164,38 @@ index 3333333..4444444 100644
       ])
     })
 
+    it("logs a finding the title tier drops", async () => {
+      const droppedFinding = makeFinding({ title: "Trim the name before the check" })
+      const stubs = makeOrchestrateDeps({
+        fixtureResult: { review: { analysis: "checked", findings: [droppedFinding] } },
+        githubClient: {
+          fetchBotReviewComments: async () => [
+            existingComment(
+              "**Trim the name before the check**\n\n<!-- umm-actually:src/other.ts:security:50 -->",
+              { path: "src/other.ts", line: 50 },
+            ),
+          ],
+        },
+      })
+      const logger = createTestLogger()
+
+      const result = await orchestrate(stubs.deps, logger)
+
+      expect(result.findingsCount).toBe(0)
+      expect(logsWithMessage(logger, "title-tier dedup suppressed finding")).toEqual([
+        {
+          level: "info",
+          message: "title-tier dedup suppressed finding",
+          data: {
+            file: droppedFinding.file,
+            line: droppedFinding.line,
+            category: droppedFinding.category,
+            title: "Trim the name before the check",
+          },
+        },
+      ])
+    })
+
     it("legacy title-hash anchors don't dedup", async () => {
       const stubs = makeOrchestrateDeps({
         githubClient: {
@@ -4367,6 +4399,31 @@ index 3333333..4444444 100644
       ])
     })
 
+    it("passes an outdated finding without a line, though its original line is known", async () => {
+      const stubs = makeOrchestrateDeps({
+        githubClient: {
+          fetchBotReviewComments: async () => [
+            existingComment("an outdated finding", { line: null, originalLine: 42 }),
+          ],
+        },
+      })
+      const logger = createTestLogger()
+
+      await orchestrate(stubs.deps, logger)
+
+      expect(priorBotCommentsFrom(stubs)).toEqual([
+        {
+          body: "an outdated finding",
+          thread: {
+            path: "src/greeter.ts",
+            line: null,
+            isResolved: false,
+            maintainerReplies: [],
+          },
+        },
+      ])
+    })
+
     it("orders inline and issue comments together, oldest first", async () => {
       const stubs = makeOrchestrateDeps({
         githubClient: {
@@ -4452,6 +4509,31 @@ index 3333333..4444444 100644
         )
       },
     )
+
+    it("drops a repeat of a finding that was too old for the prompt", async () => {
+      const repeatedFinding = makeFinding()
+      const oldestComment = existingComment(
+        `the oldest\n\n<!-- umm-actually:${computeAnchorKey(repeatedFinding)} -->`,
+        { line: repeatedFinding.line, createdAt: "2026-01-01T10:00:00Z" },
+      )
+      const newerComments = Array.from({ length: 100 }, (_, index) => {
+        return existingComment(`finding ${index + 1}`)
+      })
+      const stubs = makeOrchestrateDeps({
+        fixtureResult: { review: { analysis: "checked", findings: [repeatedFinding] } },
+        githubClient: {
+          fetchBotReviewComments: async () => [oldestComment, ...newerComments],
+        },
+      })
+      const logger = createTestLogger()
+
+      const result = await orchestrate(stubs.deps, logger)
+
+      expect(priorBotCommentsFrom(stubs).map((comment) => comment.body)).toEqual(
+        newerComments.map((comment) => comment.body),
+      )
+      expect(result.findingsCount).toBe(0)
+    })
 
     it("passes empty prior bot comments on a first run", async () => {
       const stubs = makeOrchestrateDeps()

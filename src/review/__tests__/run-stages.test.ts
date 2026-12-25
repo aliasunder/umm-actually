@@ -438,7 +438,7 @@ describe("runStages", () => {
 
     it.each([
       {
-        label: "on lines of their own",
+        label: "on a line of its own",
         analysis: [
           "src/a.ts: traced greet",
           "- Left out: src/a.ts:4 — Close the handle — Fixed in abc1234",
@@ -460,11 +460,18 @@ describe("runStages", () => {
         ],
       },
       {
-        label: "with the rest of the analysis behind them",
+        label: "cut at 300 characters when the rest of the analysis follows",
         analysis: `Left out: src/a.ts:4 — Close the handle${" and more".repeat(100)}`,
         leftOutEntries: [`Left out: src/a.ts:4 — Close the handle${" and more".repeat(29)}`],
       },
-    ])("logs them when they are $label", async ({ analysis, leftOutEntries }) => {
+      {
+        // The text before the emoji is 299 characters, so the cut falls between
+        // the emoji's two UTF-16 code units
+        label: "with a replacement character when the cut splits an emoji",
+        analysis: `Left out: src/a.ts:4 — ${"x".repeat(276)}😀 and more`,
+        leftOutEntries: [`Left out: src/a.ts:4 — ${"x".repeat(276)}\uFFFD`],
+      },
+    ])("logs each one $label", async ({ analysis, leftOutEntries }) => {
       const logger = createTestLogger()
       const { runPhase } = makeRunPhase({
         a: () => makeResult({ review: { analysis, findings: [] } }),
