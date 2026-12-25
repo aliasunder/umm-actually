@@ -465,7 +465,8 @@ and the same first message, so the provider can read them from its cache.
 
 - Never pass `buildSystemPrompt` or `buildUserPrompt` anything that differs
   between phases.
-- A phase's `pass` in `phases.ts` lists the shared sections that phase applies.
+- A phase's `pass` in `phases.ts` lists the system-prompt sections that phase
+  applies.
 - `buildPassMessage` repeats those sections at the end of a second message.
 - So a `DIMENSION_*` constant is sent in every call, and once more in the call
   whose pass lists it.

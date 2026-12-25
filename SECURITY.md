@@ -21,9 +21,10 @@ OpenRouter:
 
 - the PR's title, description, branch names and diff
 - the changed files, and files that import or mention them
-- the repo's conventions file, and the `priority_docs` files (`README.md` by
-  default)
-- the action's own earlier comments on the PR
+- the conventions file (`AGENTS.md` by default), and the files listed in the
+  `priority_docs` input (`README.md` by default)
+- earlier comments on the PR from the account behind `github_token`, which
+  include the action's own findings
 
 With a model slug that ends in `:online`, OpenRouter also runs a web search, so
 a search engine receives a query built from part of that content.
