@@ -47,8 +47,8 @@ const CONFIDENCE_RANK: Record<FindingConfidence, number> = {
   low: 0,
 }
 
-/** Negative when `first` ranks higher, as a sort comparator needs. Zero means
- *  both labels match, and the caller decides that tie. */
+/** Returns a negative number when `first` ranks higher, as a sort comparator
+ *  needs, and zero when severity and confidence both match. */
 export const compareBySeverityThenConfidence = (first: Finding, second: Finding): number => {
   const severityDifference = SEVERITY_RANK[second.severity] - SEVERITY_RANK[first.severity]
 

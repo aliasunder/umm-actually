@@ -435,8 +435,7 @@ export const buildPassMessage = ({
   const priorFindingsTag = `prior_findings-${delimiterNonce}`
 
   // mergePhaseFindings (merge-phase-findings.ts) implements the
-  // rule this note states: keep the higher severity, then the higher
-  // confidence. Change the note whenever that rule changes.
+  // rule this note states. Change the note whenever that rule changes.
   const priorFindingsSection =
     priorFindings.length === 0
       ? ""

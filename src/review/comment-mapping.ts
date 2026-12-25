@@ -93,7 +93,7 @@ const ANCHOR_KEY_PATTERN = /^(?<file>.+):(?<category>[^:]+):(?<line>[1-9]\d*)$/
 
 /** Parses one `file:category:line` anchor key out of a comment body.
  *  Returns null for bodies without an anchor and for old-format keys. */
-const parseAnchorEntry = (body: string): AnchorEntry | null => {
+const parseAnchorKey = (body: string): AnchorEntry | null => {
   const key = ANCHOR_PATTERN.exec(body)?.[1]
 
   if (!key) return null
@@ -116,12 +116,12 @@ const parseAnchorEntry = (body: string): AnchorEntry | null => {
  */
 export const extractAnchors = (comments: AnchorSource[]): AnchorEntry[] => {
   return comments.flatMap((comment) => {
-    const anchor = parseAnchorEntry(comment.body)
+    const anchor = parseAnchorKey(comment.body)
 
     if (anchor === null) return []
     const line = comment.line ?? comment.originalLine ?? anchor.line
-    const title = TITLE_PATTERN.exec(comment.body)?.[1]
-    return [{ ...anchor, line, ...(title && { title }) }]
+    const titleMatch = TITLE_PATTERN.exec(comment.body)?.[1]
+    return [{ ...anchor, line, ...(titleMatch && { title: titleMatch }) }]
   })
 }
 
