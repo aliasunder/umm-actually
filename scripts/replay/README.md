@@ -53,11 +53,21 @@ To compare a prompt change, replay the same inputs on both versions:
 
 ## Reading the comparison
 
-`comparison.md` has a table of the runs, a verdict under "Changes" when claims
-were passed, and what each run found by phase, severity and case.
+The `--out` folder holds one folder per run, named
+`<configuration>-run-<number>`, with each finding's full text, and
+`comparison.md`. That file has a table of the runs, a verdict under "Changes"
+when claims were passed, and what each run found by phase, severity and case.
 
-- **Judge the unjudged findings first,** on both sides, and add each one to the
-  claims file. Then compare the run folders again.
+- **Judge the unjudged findings first,** on both sides, against the code at the
+  reviewed commit. Record each one in the claims file, then compare the run
+  folders again with `--results`.
+  - When a finding repeats a known claim in new words, add its title and
+    description to that claim's `otherWordings`.
+  - When a finding is new, add it as a claim, `foundIn` the configurations that
+    reported it (`before`, not `before-run-1`).
+- **Read the matches too** before a decision rests on them. The command decides
+  that a finding repeats a claim from the words they share, which can mislead. A
+  match marked "ambiguous" had a second candidate claim with another label.
 - **"change"** means two identical configurations would differ this much in
   fewer than 1 comparison in 20.
 - **"no change shown"** can still hide a change. One pair of runs shows only a
