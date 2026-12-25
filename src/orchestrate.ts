@@ -74,10 +74,8 @@ import {
 import { selectFindings } from "./review/select-findings.js"
 import { normalizeWorkspacePath } from "./review/workspace-path.js"
 
-/** The share of the context budget set aside for priority docs, called the
- *  floor. The early priority-doc read may spend up to it. What that read leaves
- *  is held back from related files while a priority doc is still missing. The
- *  late read can spend past it. */
+/** The priority-doc floor, as a share of the context budget. readContextFiles
+ *  says which reads the floor protects priority docs from. */
 const PRIORITY_DOCS_BUDGET_FLOOR_RATIO = 0.1
 
 export type ReviewContext = {
@@ -591,8 +589,8 @@ type ContextFiles = {
 /** Reads the workspace files the prompt carries within the tokens the diff
  *  leaves. Every read spends from what the reads before it left, and skips a
  *  path whose full text the prompt already has:
- *  1. Early priority-doc read, capped at the floor. It runs first so a large PR
- *     cannot crowd every priority doc out.
+ *  1. Early priority-doc read, which may spend up to the priority-doc floor. It
+ *     runs first so a large PR cannot crowd every priority doc out.
  *  2. Changed files. They may use whatever the early read did not spend.
  *  3. Related files, the callers of the changed code. While a priority doc is
  *     still missing, the unspent part of the floor is held back from them.
@@ -620,16 +618,17 @@ const readContextFiles = async ({
    *  of its own and is not counted here. */
   fileBudgetTokens: number
 }): Promise<ContextFiles> => {
-  // Read 1: priority docs, up to the floor. The pipeline skips a diff over half
-  // the context budget, so the clamp to the file budget binds only if that
-  // limit or the ratio changes.
+  // Read 1: priority docs, up to the floor. The clamp to the file budget is
+  // defensive: the pipeline skips a diff over half the context budget, so the
+  // file budget is larger than the floor.
   const priorityDocFloorTokens = Math.min(
     Math.floor(config.contextBudgetTokens * PRIORITY_DOCS_BUDGET_FLOOR_RATIO),
     fileBudgetTokens,
   )
 
-  // The conventions path when its section carries the whole file, else nothing.
-  // Each read below spreads it into the paths it must not send again.
+  // Reads 2 to 4 list the conventions file among the paths they must not send
+  // again. Read 1 drops it from the docs it asks for instead, so read 1 is
+  // skipped when no other doc needs it.
   const conventionsPathIfSentInFull = conventionsSentInFull ? [config.conventionsFile] : []
   const normalizedConventionsPath = posix.normalize(config.conventionsFile)
   const priorityDocsOutsideConventions = conventionsSentInFull
@@ -675,9 +674,10 @@ const readContextFiles = async ({
     .filter((file) => file.includedAs === "full")
     .map((file) => file.path)
 
-  // Read 3: related files. The late doc read is needed when any priority doc's
-  // full text is not in the prompt yet. The reader does not say why a doc was
-  // left out, so that includes one that does not exist.
+  // Read 3: related files. A priority doc whose full text is not in the prompt
+  // yet needs the late read. The early read does not report why it left a doc
+  // out, so a configured doc that does not exist counts as well, and holds
+  // tokens back from related files on every run.
   const normalizedPathsSentSoFar = new Set(
     [...earlyDocPaths, ...fullChangedFilePaths, ...conventionsPathIfSentInFull].map((sentPath) => {
       return posix.normalize(sentPath)
@@ -702,10 +702,11 @@ const readContextFiles = async ({
       })
     : { files: [], excludedByCapPaths: [] }
 
-  // Read 4: the priority docs still missing. The held-back tokens were only
-  // kept from related files, so they are part of this budget. The related-file
-  // scan reports no remaining budget, so its spend is counted here with the
-  // same estimate the scan uses.
+  // Read 4: the priority docs still missing. heldBackTokens is not subtracted
+  // here, because those tokens were kept from related files for this read. The
+  // related-file scan does not return what it spent, so its spend is counted
+  // with the same estimate the scan uses. The clamp is defensive: the scan
+  // stays within its budget.
   const relatedFileTokens = sumBy(relatedFileRead.files, (file) => estimateTokens(file.content))
   const lateDocBudgetTokens = Math.max(0, tokensAfterChangedFiles - relatedFileTokens)
 
@@ -739,7 +740,8 @@ const readContextFiles = async ({
 
   // Read 5: docs that mention a changed path. Every configured priority doc is
   // excluded, whether it was read, left out or excluded from the diff, because
-  // the priority-doc reads own those paths.
+  // the priority-doc reads own those paths. The scan skips changed files
+  // itself, and it reads other file types than the related-file scan.
   const mentionMatchedDocRead = config.traceRelatedFiles
     ? await contextReader.findRelatedDocs({
         changedPaths,
