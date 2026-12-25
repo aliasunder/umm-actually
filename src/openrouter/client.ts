@@ -330,8 +330,12 @@ const parseJsonOrNull = (text: string): { parsed: unknown } | null => {
   }
 }
 
-/** A model's first attempt joins the review's session. A retry gets its own,
- *  because the shared one would return it to the provider that just failed. */
+/** The session id of one attempt.
+ *  - A model's first attempt joins the review's session. OpenRouter tracks a
+ *    session per model, so the fallback model is not sent to the provider that
+ *    failed the primary one.
+ *  - A retry on the same model gets its own session, because the shared one
+ *    would return it to the provider that just failed. */
 const getAttemptSessionId = (sharedSessionId: string, modelAttemptNumber: number): string => {
   return modelAttemptNumber === 1 ? sharedSessionId : randomUUID()
 }
