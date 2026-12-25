@@ -83,9 +83,9 @@ describe("resolveStages", () => {
 
 describe("buildPassScope", () => {
   it("names the covered dimensions and keeps the cross-pass bug boundary", () => {
-    expect(buildPassScope(["subtle bug patterns"])).toBe(
+    expect(buildPassScope(["code quality & conventions", "test quality & coverage"])).toBe(
       [
-        "PASS SCOPE: this pass covers subtle bug patterns. Other passes",
+        "PASS SCOPE: this pass covers code quality & conventions, test quality & coverage. Other passes",
         "cover the remaining dimensions; spend your analysis on these. Boundary: a",
         "concrete bug you notice while tracing is still reported with its real",
         "category, never dropped because it belongs to another pass.",
