@@ -672,6 +672,31 @@ describe("fetchBotReviewComments", () => {
       ])
     })
 
+    it("ignores an App that carries a maintainer's login", async () => {
+      const stub = makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              botFinding(),
+              replyFrom("maintainer", "from the maintainer"),
+              threadComment({
+                author: { __typename: "Bot", login: "maintainer" },
+                body: "from the maintainer's App",
+              }),
+            ]),
+          ]),
+        ],
+        permissionResponses: { maintainer: permission("admin") },
+      })
+      const { client } = makeClient(stub)
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map((comment) => comment.maintainerReplies)).toEqual([
+        ["from the maintainer"],
+      ])
+    })
+
     it("ignores the replies of an author whose permission lookup fails, and warns", async () => {
       const stub = makeOctokitStub({
         graphqlResponses: [
@@ -767,7 +792,7 @@ describe("fetchBotReviewComments", () => {
       {
         level: "warn",
         message: "review threads page cap reached",
-        data: { prNumber: 7, totalFetched: 10 },
+        data: { prNumber: 7, botThreadCount: 10 },
       },
     ])
   })

@@ -93,18 +93,19 @@ export type SubmitReviewResult = { url: string }
 
 export type UpsertCommentResult = { url: string; created: boolean }
 
-/** An existing inline review comment, with both positions GitHub tracks:
- *  `line` is the current spot on the latest diff (null once the comment goes
- *  outdated); `originalLine` is where it sat when posted. For multi-line
- *  comments both carry the START of the range — anchors embed the finding's
- *  `line`, which is the range start, so dedup must compare like with like
- *  (GitHub's own `line` field is the range END). */
+/** An existing inline review comment, with both positions GitHub tracks.
+ *  - `line` is its place on the latest diff, and null once the comment is
+ *    outdated. `originalLine` is where it sat when posted.
+ *  - For a multi-line comment both hold the START of the range, where GitHub's
+ *    own `line` is the END. The hidden `<!-- umm-actually:… -->` anchor in
+ *    `body` holds the finding's start line, and the check for already posted
+ *    findings compares the two. */
 export type ExistingReviewComment = {
   path: string
   body: string
   line: number | null
   originalLine: number | null
-  /** ISO 8601, in UTC. */
+  /** GitHub writes this as ISO 8601, in UTC. */
   createdAt: string
   isResolved: boolean
   /** Replies from people who can write to the repository, oldest first. */
@@ -113,7 +114,7 @@ export type ExistingReviewComment = {
 
 export type ExistingIssueComment = {
   body: string
-  /** ISO 8601, in UTC. */
+  /** GitHub writes this as ISO 8601, in UTC. */
   createdAt: string
 }
 
@@ -165,7 +166,8 @@ const urlResponseSchema = z.object({ html_url: z.string() })
 
 /** One page of review threads. `viewerDidAuthor` marks what the token's own
  *  identity wrote. Logins can't: GraphQL spells an App's login without the
- *  `[bot]` suffix that REST and `viewer` give it. */
+ *  `[bot]` suffix that REST and `viewer` give it. The query reads a thread's first
+ *  100 comments, the most GitHub returns at once, so later replies don't count. */
 const REVIEW_THREADS_QUERY = `
 query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
   repository(owner: $owner, name: $repo) {
@@ -264,6 +266,8 @@ export const createGithubClient = (
   { octokit, owner, repo }: { octokit: OctokitLike; owner: string; repo: string },
   logger: Logger,
 ): GithubClient => {
+  /** Stops each listing at 1,000 comments or threads. The rest is not read, and
+   *  a warning says so. */
   const MAX_PAGES = 10
   const PER_PAGE = 100
 
@@ -440,8 +444,9 @@ export const createGithubClient = (
       const { pageInfo, nodes: threads } = parsed.data.repository.pullRequest.reviewThreads
 
       for (const { isResolved, comments } of threads) {
-        // Only the author of a draft sees it, and a personal token is its author.
-        // An unsent draft must not reach the model or settle a finding
+        // GitHub returns a draft comment only to the person who wrote it, so a run
+        // with that person's own token gets their unsent drafts. A draft must not
+        // reach the model or settle a finding
         const postedComments = comments.nodes.filter((comment) => comment.state === "SUBMITTED")
         const [finding, ...replies] = postedComments
 
@@ -454,7 +459,7 @@ export const createGithubClient = (
       if (page === MAX_PAGES) {
         logger.warn("review threads page cap reached", {
           prNumber,
-          totalFetched: botThreads.length,
+          botThreadCount: botThreads.length,
         })
       }
     }
@@ -510,6 +515,8 @@ export const createGithubClient = (
     const allReplies = botThreads.flatMap(({ replies }) => replies)
     const maintainerLogins = await findMaintainerLogins(allReplies)
 
+    // The type is checked again because GraphQL leaves out an App's `[bot]`
+    // suffix, so an App can carry the same login as its owner
     const isMaintainerReply = ({ author }: ThreadComment): boolean => {
       return author?.__typename === "User" && maintainerLogins.has(author.login)
     }
@@ -533,10 +540,10 @@ export const createGithubClient = (
     }))
   }
 
-  /** The bot's own issue comments on the PR — the status comment plus any
-   *  finding issue comments. One listing serves both the run signal and the
-   *  dedup anchors of findings posted as issue comments. Author-filtered for the same reason
-   *  as fetchBotReviewComments: anyone can paste an anchor marker. */
+  /** The bot's own issue comments on the PR: the status comment, which shows that
+   *  the bot ran here before, and the findings posted as issue comments. Filtered
+   *  by author for the same reason as fetchBotThreads: anyone can paste an anchor
+   *  marker. */
   const fetchBotIssueComments = async ({
     prNumber,
   }: {

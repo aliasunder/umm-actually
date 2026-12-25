@@ -136,14 +136,14 @@ To settle a finding, reply on its thread before you push again. The next review 
 | **Fixed** — "Fixed in …", "Already handled"                            | Left out, unless the code still has the defect    | Reported                                                                  |
 | **Rejected** — "Not changing this", "This is intentional", "Won't fix" | Left out, unless the code contradicts your reason | Left out where your reason is a fact about the code that also holds there |
 | **Deferred** — "Deferring this to a follow-up change"                  | Left out                                          | Reported only on lines the PR adds                                        |
-| No reply                                                               | Left out                                          | Reported                                                                  |
+| No reply, or any other reply                                           | Left out                                          | Reported                                                                  |
 
 - **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
-- **A fix that didn't work:** a finding on the same lines as the first one is still dropped as a duplicate (step 6 above).
+- **A fix that didn't work:** the model is told to report the defect again, but step 6 above drops it as a duplicate when it sits on or near the same lines.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
-- **Seeing what was left out:** at the default log level, the run log lists what the model left out and what step 6 dropped.
+- **Seeing what was left out:** at the default log level, the run log lists what the model left out because of a reply, and what step 6 dropped.
   - `findings the model says it left out` names the earlier finding and the reply. It is the model's own account, so it can miss one or name one that isn't there.
   - `positional-tier dedup suppressed finding`, and the same line for the `content` and `title` tiers, names every finding step 6 dropped as already posted.
 
