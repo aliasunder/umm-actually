@@ -24,8 +24,8 @@ export type PriorBotComment = {
    *  names its place in the body. */
   thread: {
     path: string
-    /** Null once the thread is outdated, since its old line number would point
-     *  at other code. */
+    /** Null when GitHub can't place the thread on the latest diff, since its old
+     *  line number would point at other code. */
     line: number | null
     isResolved: boolean
     maintainerReplies: string[]

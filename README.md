@@ -142,9 +142,9 @@ To settle a finding, reply on its thread before you push again. The next review 
 - **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
-- **Duplicates:** step 6 above still drops a finding that sits on or near the lines of an earlier one, or has nearly the same title. That includes a fix that didn't work, which the model is told to report again.
+- **Duplicates:** the checks in step 6 above still run, so a finding close to an earlier one, or titled much like it, can be dropped. That includes a fix that didn't work, which the model is told to report again.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
-- **Seeing what was left out:** at the default log level, the run log lists what the model left out because of a reply, and what step 6 dropped.
+- **Seeing what was left out:** at the default log level, the run log lists what the model left out because of a reply, and what step 6 dropped as already posted.
   - `findings the model says it left out` names the earlier finding and the reply. It is the model's own account, so it can miss one or name one that isn't there.
   - `positional-tier dedup suppressed finding`, and the same line for the `content` and `title` tiers, names every finding step 6 dropped as already posted.
 
@@ -191,7 +191,7 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 - **`reached:`** how a failure that needs a certain state, such as a setting or a call order, can happen, from where it starts to the failing line.
 - **`shown:`** for a `high` or `critical` finding, the quoted text that proves the part the model was least sure of. `(missing here)` after a quote marks the line that a missing piece, such as a check or an `await`, belongs beside.
 - **`blocked:`** the quoted line that prevents the failure, so no finding was posted.
-- **Findings already posted:** runs with debug off log no analysis. Turn debug on and push for a new review, which may not report the same finding. The Actions **Re-run** button replays the original workflow file, without the `env:` line. An `@umm review` comment runs the default branch's, so merge the `env:` line there first.
+- **Findings already posted:** runs with debug off don't log the reasoning behind a posted finding. Turn debug on and push for a new review, which may not report the same finding. The Actions **Re-run** button replays the original workflow file, without the `env:` line. An `@umm review` comment runs the default branch's, so merge the `env:` line there first.
 - **Who can read it:** the analysis quotes repository content, and anyone who can read the workflow's logs can read it. On a public repository, that is everyone.
 - **Values:** `debug`, `info` (the default), `warn`, or `error`, in any letter case. Any other value falls back to `info`.
 
