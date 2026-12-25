@@ -58,7 +58,8 @@ JSON file per case with each finding's full text.
 
 - **Judge the unjudged findings first,** on both sides, against the code at the
   reviewed commit. Then compare again.
-  - A known claim in new words: add its text to that claim's `otherWordings`.
+  - A known claim in new words: add its title and description to that claim's
+    `otherWordings`.
   - A new finding: add it as a claim, `foundIn` the configurations that reported
     it (`before`, not `before-run-1`).
 - **Read the matches too** before a decision rests on them. Shared words can
