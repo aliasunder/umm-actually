@@ -690,11 +690,7 @@ export const createOpenRouterClient = ({
           attempt: {
             model,
             outcome: "timeout",
-            promptTokens: null,
-            cachedPromptTokens: null,
-            completionTokens: null,
-            costUsd: null,
-            durationMs: null,
+            ...getReportedCallUsage(undefined),
             errorSummary: callTimeout.timeoutSummary,
           },
           retryable: true,
