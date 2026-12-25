@@ -94,12 +94,12 @@ export type SubmitReviewResult = { url: string }
 export type UpsertCommentResult = { url: string; created: boolean }
 
 /** An existing inline review comment, with both positions GitHub tracks.
- *  - `line` is its place on the latest diff, and null once the comment is
- *    outdated. `originalLine` is where it sat when posted.
+ *  - `line` is its place on the latest diff, and null when GitHub can't place it
+ *    there, as for most outdated comments. `originalLine` is where it sat when
+ *    posted.
  *  - For a multi-line comment both hold the START of the range, where GitHub's
- *    own `line` is the END. The hidden `<!-- umm-actually:… -->` anchor in
- *    `body` holds the finding's start line, and the check for already posted
- *    findings compares the two. */
+ *    own `line` is the END. The check for already posted findings compares them
+ *    with a new finding's line, which is its start line. */
 export type ExistingReviewComment = {
   path: string
   body: string
