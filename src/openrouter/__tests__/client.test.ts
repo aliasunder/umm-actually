@@ -2038,6 +2038,24 @@ describe("requestReview", () => {
     }
   })
 
+  it("keeps a truncated error message well-formed when the cut splits a surrogate pair", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { error: makeStatusError(429, `${"x".repeat(199)}😀`) },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    // The replacement character stands where the emoji's first half was
+    expect(result.attempts.map(({ errorSummary }) => errorSummary)).toEqual([
+      `HTTP 429: ${"x".repeat(199)}\ufffd…`,
+      null,
+    ])
+  })
+
   it("truncates an error message longer than 200 characters in the attempt summary", async () => {
     const stub = makeClientStubs({
       modelResults: [{ error: makeStatusError(429, "x".repeat(250)) }, { value: acceptedResult }],

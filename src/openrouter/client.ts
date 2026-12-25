@@ -222,7 +222,12 @@ const fittedMaxOutputTokens = ({
 const summarizeError = (error: unknown): string => {
   const maxSummaryLength = 200
   const message = error instanceof Error ? error.message : String(error)
-  return message.length > maxSummaryLength ? `${message.slice(0, maxSummaryLength)}…` : message
+
+  if (message.length <= maxSummaryLength) return message
+
+  // toWellFormed: the cut can split a surrogate pair, and GitHub's API gets
+  // this text in the check run summary
+  return `${message.slice(0, maxSummaryLength).toWellFormed()}…`
 }
 
 /** How the SDK call itself ended. */

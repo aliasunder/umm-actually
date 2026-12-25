@@ -41,6 +41,18 @@ describe("createLogger", () => {
     expect(typeof lines[0]?.timestamp).toBe("string")
   })
 
+  it("writes no old-style runner command, and a parsed line still holds the original text", () => {
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true)
+    onTestFinished(() => writeSpy.mockRestore())
+    const path = "src/##[set-output name=review_url]x.ts"
+
+    createLogger("test-app").info("changed file", { path })
+
+    const written = String(writeSpy.mock.calls[0]?.[0])
+    expect(written).not.toContain("##[")
+    expect(JSON.parse(written)).toMatchObject({ message: "changed file", path })
+  })
+
   it("routes error level to stderr, not stdout", () => {
     const stdout = captureStdout()
     const stderr = captureStderr()
