@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { copyFile, readFile, rename, rm } from "node:fs/promises"
+import { copyFile, mkdir, readFile, rename, rm } from "node:fs/promises"
 import path from "node:path"
 
 const PARTIAL_SUFFIX = ".partial"
@@ -27,6 +27,7 @@ const getTargetPath = (sourcePath: string, targetFolder: string): string => {
 
 const copyToPartial = async (sourcePath: string, targetPath: string): Promise<string> => {
   const partialPath = `${targetPath}${PARTIAL_SUFFIX}`
+  await mkdir(path.dirname(targetPath), { recursive: true })
   await copyFile(sourcePath, partialPath)
 
   return partialPath
@@ -63,7 +64,8 @@ const describeResult = (result: TransferResult): string => {
 }
 
 export const formatTransferSummary = (results: readonly TransferResult[]): string => {
-  return results.map(describeResult).join("\n")
+  const lines = results.map(describeResult)
+  return [`${results.length} snapshots transferred`, ...lines].join("\n")
 }
 
 /**
@@ -83,4 +85,18 @@ export const transferSnapshot = async (request: TransferRequest): Promise<Transf
   }
 
   return { targetPath, checksum, sourceRemoved: request.removeSource }
+}
+
+/** Transfers one snapshot at a time, so a slow disk is not read in parallel. */
+export const transferSnapshots = async (
+  requests: readonly TransferRequest[],
+): Promise<TransferResult[]> => {
+  const results: TransferResult[] = []
+
+  // Appends in place: each transfer has to end before the next one starts.
+  for (const request of requests) {
+    results.push(await transferSnapshot(request))
+  }
+
+  return results
 }
