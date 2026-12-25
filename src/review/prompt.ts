@@ -210,10 +210,11 @@ instead of inline.
 
 Line numbers in file text: file blocks and the conventions section print a line
 number on every tenth line, as "L40| " before the text of line 40. When a
-finding sits on a line outside the annotated diff, take "line" from this text:
-find the passage and count up or down from the nearest marker, or from the first
-line when no marker comes before the passage. Boundary: the marker is not part
-of the file, so leave it out of every quote and every suggestion.
+finding sits on a line outside the annotated diff, take "line" and "end_line"
+from this text: find the passage and count up or down from the nearest marker,
+or from the first line when no marker comes before the passage. Boundary: the
+marker is not part of the file, so leave it out of every quote and every
+suggestion.
 
 File anchoring: when you fill "file", copy the exact path="…" attribute of one
 file block or the conventions section, or the path in one "=== path ===" diff
