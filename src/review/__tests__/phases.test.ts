@@ -318,7 +318,7 @@ describe("REPORTING_RULES", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
   })
 
-  it("tells a removed diff line from a moved one", () => {
+  it("never describes a removed diff line as present", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
       '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there.',
     )
