@@ -492,7 +492,9 @@ element is here because its absence measurably cost findings in live runs:
   plant a violation it should catch on a PR (the Self Review workflow,
   `.github/workflows/self_review.yml`, reviews each PR with the action built
   from that branch, so the PR's own instructions review it), verify the
-  catch, then revert the plant.
+  catch, then revert the plant. For a rule that leaves findings out, plant
+  one it must drop and one it must keep, and review the same plants with
+  main's instructions, because a finding main never posts proves nothing.
 
 ## CI conventions
 
