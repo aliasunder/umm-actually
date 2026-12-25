@@ -255,7 +255,7 @@ export const buildSystemPrompt = (): string => {
 }
 
 /** A number on every line would add about 14% to a file's text. On every tenth
- *  line it adds about 1.5%, and the model has at most five lines to count. */
+ *  line it adds about 1.5%, and the model has at most nine lines to count. */
 const LINE_NUMBER_INTERVAL = 10
 
 /** Puts "L10| ", "L20| " and so on before the text of those lines. The "Line
