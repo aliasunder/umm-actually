@@ -269,8 +269,9 @@ files. Prefer SDK-provided types over redefining shapes.
   produce deterministic results, assert the entire return value or call
   params, not individual fields. For a large deterministic string (a prompt,
   rendered output), assert the full section or constant in one `toContain`,
-  never several phrase fragments. Some per-rule drift guards in
-  `phases.test.ts` are an exception; "Review instruction authoring" says which.
+  never several phrase fragments. The fragment drift guards in
+  `phases.test.ts` are the exception; "Review instruction authoring" says when a
+  fragment is enough.
 - Under the two-bar rule, a test must (1) fail when the behavior breaks and
   (2) pass only because the intended behavior occurred. Five traps break
   bar 2: **silent no-op** (assert the trigger happened, not just that state
@@ -506,8 +507,9 @@ element is here because its absence measurably cost findings in live runs:
 - **Drift-guard the load-bearing rules.** Each rule that matters gets an
   assertion in the test file of the module that holds it, `phases.test.ts` or
   `prompt.test.ts` in `src/review/__tests__/` (test-owned strings), so
-  accidental removal fails the suite. Assert a new or changed rule whole when it
-  can leave a finding out. For any other rule in `phases.test.ts`, a targeted,
+  accidental removal fails the suite. Assert a new or changed rule whole when
+  part of it tells the model to leave a finding out (a boundary, an exemption,
+  "emit no finding"). For any other rule in `phases.test.ts`, a targeted,
   whitespace-normalized fragment is enough.
 - **Validate live with a planted finding.** Before trusting a new check,
   plant a violation it should catch on a PR (the Self Review workflow,
