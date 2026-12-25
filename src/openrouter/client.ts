@@ -24,6 +24,9 @@ export type ModelAttempt = {
   model: string
   outcome: AttemptOutcome
   promptTokens: number | null
+  /** The part of `promptTokens` the provider read from its prompt cache and
+   *  billed at the cheaper cache-read price. */
+  cachedPromptTokens: number | null
   completionTokens: number | null
   costUsd: number | null
   /** How long the model call took, as the SDK reports a completed call; null
@@ -416,8 +419,12 @@ const EMPTY_OUTPUT_REJECTION_PREFIX = "Invalid final response: empty or invalid 
  *  nulls when no call completed. */
 const getReportedCallUsage = (
   completedCall: PostModelCallPayload | undefined,
-): Pick<ModelAttempt, "promptTokens" | "completionTokens" | "costUsd" | "durationMs"> => ({
+): Pick<
+  ModelAttempt,
+  "promptTokens" | "cachedPromptTokens" | "completionTokens" | "costUsd" | "durationMs"
+> => ({
   promptTokens: completedCall?.usage?.inputTokens ?? null,
+  cachedPromptTokens: completedCall?.usage?.cachedTokens ?? null,
   completionTokens: completedCall?.usage?.outputTokens ?? null,
   costUsd: completedCall?.usage?.cost ?? null,
   durationMs: completedCall?.durationMs ?? null,
@@ -517,6 +524,7 @@ const attemptFromResponse = ({
   // Failed-validation attempts still carry usage — they were billed too
   const usage = {
     promptTokens: response.usage?.inputTokens ?? null,
+    cachedPromptTokens: response.usage?.inputTokensDetails.cachedTokens ?? null,
     completionTokens: response.usage?.outputTokens ?? null,
     costUsd: response.usage?.cost ?? null,
     durationMs: completedCall?.durationMs ?? null,
@@ -683,6 +691,7 @@ export const createOpenRouterClient = ({
             model,
             outcome: "timeout",
             promptTokens: null,
+            cachedPromptTokens: null,
             completionTokens: null,
             costUsd: null,
             durationMs: null,
