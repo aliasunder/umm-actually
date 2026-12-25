@@ -87,10 +87,7 @@ describe("DIMENSION_CORRECTNESS_SECURITY", () => {
 
   it("includes the unchanged-doc staleness instruction", () => {
     expect(DIMENSION_CORRECTNESS_SECURITY.replace(/\s+/g, " ")).toContain(
-      "When unchanged documentation files are provided as context",
-    )
-    expect(DIMENSION_CORRECTNESS_SECURITY).toContain(
-      "stale descriptions, outdated architecture references",
+      "When unchanged documentation files are provided as context, check every factual claim in those docs against the current implementation — flag stale descriptions, outdated architecture references, incorrect parameter names, and capability claims that no longer hold.",
     )
   })
 
@@ -135,10 +132,8 @@ describe("DIMENSION_CODE_QUALITY", () => {
   })
 
   it("flags side-effect prefixes on value-returning functions with a call-site boundary", () => {
-    const normalized = DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")
-    expect(normalized).toContain("Side-effect prefixes (ensure*, check*, init*, setup*)")
-    expect(normalized).toContain(
-      "keep the prefix when every call site in the provided files ignores the return",
+    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
+      "Side-effect prefixes (ensure*, check*, init*, setup*) on functions whose return value callers consume misstate the point — name for the return (getPdfEngine, resolveConfig). Boundary: keep the prefix when every call site in the provided files ignores the return (a true ensure-invariant).",
     )
   })
 
@@ -152,7 +147,7 @@ describe("DIMENSION_CODE_QUALITY", () => {
 
   it("exempts the comparison that narrows a .filter() callback from the truthy-check trigger", () => {
     expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
-      "Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or when a .filter() callback compares its own parameter, which narrows the type as filter(Boolean) does not.",
+      '- !== undefined / !== null guards where 0, "", and false are not legitimate values for the type → truthy/falsy check. Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or when a .filter() callback compares its own parameter, which narrows the type as filter(Boolean) does not.',
     )
   })
 
@@ -237,6 +232,12 @@ describe("DIMENSION_TEST_QUALITY", () => {
 })
 
 describe("DIMENSION_SUBTLE_BUGS", () => {
+  it("checks step and job names, with descriptions and doc comments, against the code path", () => {
+    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
+      'Quote each sentence of every description, doc comment, and step or job name in changed files, extract its factual claims ("sorted by X", "creates X if missing", "requires Z", "returns empty array, not an error"), and trace each claim to the code path.',
+    )
+  })
+
   it("carries the SQL, merge-asymmetry, and TOCTOU sub-checks", () => {
     const normalized = DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")
     expect(normalized).toContain("COUNT(*) vs COUNT(DISTINCT)")
@@ -332,8 +333,9 @@ describe("REPORTING_RULES", () => {
   })
 
   it("defines the blocked: line before the missing-claim rule points back to it", () => {
-    const blockedLinePosition = REPORTING_RULES.indexOf('blocked: <path>: "<line>"')
-    const missingClaimPosition = REPORTING_RULES.indexOf("write the blocked: line above")
+    const normalized = REPORTING_RULES.replace(/\s+/g, " ")
+    const blockedLinePosition = normalized.indexOf('blocked: <path>: "<line>"')
+    const missingClaimPosition = normalized.indexOf("write the blocked: line above")
 
     expect(blockedLinePosition).toBeGreaterThanOrEqual(0)
     expect(missingClaimPosition).toBeGreaterThan(blockedLinePosition)
