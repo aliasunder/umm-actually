@@ -1,8 +1,8 @@
 # Replaying past reviews
 
-To see what a prompt or model change does to reviews before it ships, replay past
-pull requests through the engine. A replay posts nothing. It calls real models,
-so it costs what the same number of reviews costs.
+To see what a prompt or model change does to reviews before it ships, replay
+past pull requests through the engine. A replay posts nothing. It calls real
+models, so it costs what the same number of reviews costs.
 
 ## The files
 
@@ -12,8 +12,8 @@ so it costs what the same number of reviews costs.
 | Claims (`--claims`)                 | `claims`: findings already judged `valid`, `rebutted` or `other`, each with its case, text and locations                                                                                                                                   |
 | Configurations (`--configurations`) | An array of `{ "name", "inputs" }`. Inputs use the names in `src/config.ts`, with numbers as strings (`"contextBudgetTokens": "200000"`). `model` and `phases` are required. Claims refer to the name, so give each prompt version its own |
 
-[`replay-files.ts`](./replay-files.ts) defines every field. Keep the files and the
-results outside the repository, because they quote pull requests.
+[`replay-files.ts`](./replay-files.ts) defines every field. Keep the files and
+the results outside the repository, because they quote pull requests.
 
 ## Running a replay
 
@@ -38,9 +38,10 @@ finish, and a call that timed out reports no cost.
 
 To compare a prompt change, replay the same inputs on both versions:
 
-1. On `main`, run the replay with a configuration named `before`.
+1. On `main`, run the replay with a configuration named `before` and
+   `--out ~/umm-replay/main`.
 2. On the branch, commit the change. Then run the replay with a configuration
-   named `after` and another `--out` folder.
+   named `after` and `--out ~/umm-replay/branch`.
 3. Compare the two run folders, which calls no model:
 
    ```bash
@@ -61,8 +62,8 @@ JSON file per case with each finding's full text.
   - A finding that repeats a known claim in new words: add its title and
     description to that claim's `otherWordings`. The command matches by shared
     words and misses about three repeats in ten.
-  - A new finding: add it as a claim, with the names of the configurations it was
-    `foundIn` (`before`, not the folder `before-run-1`).
+  - A new finding: add it as a claim, with the names of the configurations it
+    was `foundIn` (`before`, not the folder `before-run-1`).
 
   Then compare the run folders again.
 
