@@ -190,16 +190,23 @@ describe("DIMENSION_TEST_QUALITY", () => {
     expect(normalized).toContain("not test-owned (third-party params)")
   })
 
-  it("accepts a loose matcher on the second call that proves a guard caused an empty result", () => {
+  it("accepts a loose matcher on the control call that proves a guard caused an empty result", () => {
     expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
-      "A loose matcher is also enough for a second call that only proves the function returns results when the guard under test does not fire: that call answers the early-return trap and is no wrong-item pass.",
+      "A loose matcher is also enough for a control call, such as expect(list(root).length).toBeGreaterThan(0) beside expect(list(outside)).toEqual([]). It shows that the function returns results when the guard does not fire, which answers the early-return trap, so it is no wrong-item pass.",
     )
   })
 
   it("flags an expected outcome that changed under a title or description of unchanged behavior", () => {
     expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
-      "Flag an existing test whose expected outcome changed while the PR title or description says behavior stays the same (a refactor, a rename), also when it() blocks were folded into it.each. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the title or description names.",
+      "Flag an existing test whose expected outcome changed while the PR title or description says behavior stays the same (a refactor, a rename); folding it() blocks into it.each can hide such a change. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the title or description names.",
     )
+  })
+
+  it("sends every coverage gap through the missing-claim search", () => {
+    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
+      'Report each gap with the specific untested scenario, after the search that "Missing is a claim to check" asks for.',
+    )
+    expect(REPORTING_RULES).toContain("- Missing is a claim to check:")
   })
 
   it("names all four two-bar traps including wrong-item", () => {
@@ -247,13 +254,13 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags a cached value that ignores the parameter it was computed from", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      "a module-level variable that keeps one value computed from a parameter and returns it to later calls whatever they pass (cached ??= read(path)). Boundary: a Map keyed by that parameter, or a function that takes none.",
+      "a module-level variable that keeps one value computed from a parameter and returns it to later calls whatever they pass (cached ??= read(path)). Boundary: do not flag a Map keyed by that parameter or a function that takes none.",
     )
   })
 
   it("flags a failed read that falls back to the destructive branch", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access — "not set" (ENOENT, an absent key) may take that default, "could not read" (EACCES, a parse error) must fail or take the branch that changes nothing.',
+      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default. "Could not read" (EACCES, a parse error) must fail or take the branch that changes nothing.',
     )
   })
 
@@ -315,10 +322,10 @@ describe("REPORTING_RULES", () => {
   it("requires a search before a missing-claim finding, and says what does not count as found", () => {
     const expectedMissingClaimRule = [
       "- Missing is a claim to check: before you report that a test, document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
-      "For a test, that is an assertion about the same case, in any provided test file, that would fail in your failure_scenario. A test that only runs the same code does not count.",
+      "For a test, that is an assertion about the same case, in any provided test file, that would fail if that case broke. A test that only runs the same code does not count.",
       "For text, that is the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
-      'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise name the files you searched in that finding\'s "analysis" line.',
-      "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact stated only for other readers does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
+      'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise add a line to "analysis" that starts with the finding\'s title and names the files you searched.',
+      "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact in another document that this text does not link to does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedMissingClaimRule)
