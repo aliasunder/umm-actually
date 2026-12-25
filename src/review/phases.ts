@@ -312,25 +312,23 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   <finding title> — reached: <entry> → <failing line>
   An entry is a call site in the provided files, an input the function's own
   signature or docs accept, an input an attacker can send, a setting the code
-  reads, a documented step, or an I/O call that can fail. An interleaving
-  also needs the await, callback, thread or second process that lets the
-  other step in. When a line on that path stops the scenario (an early
-  return, a schema .parse(), a default, a catch that already handles the
-  error), write
+  reads, a documented step, or an I/O call that can fail or return that
+  value. An interleaving also needs the await, callback, thread or second
+  process that lets the other step in. When a line on that path stops the
+  scenario (an early return, a schema .parse(), a default, a catch that
+  already handles the error), write
   <finding title> — blocked: <path>: "<line>"
-  and emit no finding; a recorded block is not a silent skip. A scenario
-  that needs code nobody has written ("a future caller", "a later edit") is
-  "blocked: no entry".
+  and emit no finding; a recorded block is not a silent skip.
   Wrong: report that a worker reply of nextPage: 0 skips pages, when the
   reply is parsed with z.int().positive().
   Right: Reject a zero nextPage — blocked: src/reply.ts:
   "nextPage: z.int().positive()"
-  Boundary: apart from unwritten code, only a quoted line blocks. Code you
-  were not shown lowers confidence and never blocks. A function with no
-  caller in the provided files is still reached through its own signature,
-  and one caller's check does not block an input the function itself accepts.
-  Never block because the failure is rare, small or cheap, or needs the worst
-  reasonable input size.
+  Boundary: only a quoted line blocks. Code you were not shown lowers
+  confidence and never blocks. A function with no caller in the provided
+  files is still reached through its own signature, and one caller's check
+  does not block an input the function itself accepts. Never block because
+  the failure is rare, small or cheap, or needs the worst reasonable input
+  size.
 - Same-pattern sweep: when a trigger fires on changed code, scan the rest
   of that file and the provided related files for other instances of the
   same pattern, including pre-existing ones. Boundary: sweep the specific
