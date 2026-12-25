@@ -657,8 +657,8 @@ const attemptFromResponse = ({
     )
   }
 
-  // Not failedValidation: the review is whole, so an early stop by the
-  // provider is not what was wrong with it
+  // This skips failedValidation, which would blame an early stop by the
+  // provider. The review is whole, so a stop is not what was wrong with it
   if (hasSkippedReasoning(response)) {
     return failedAttempt({
       outcome: "no_reasoning",
