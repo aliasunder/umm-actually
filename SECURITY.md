@@ -39,11 +39,13 @@ always stays visibly inside the untrusted-content block.
 
 When the `phases` input splits a review, each call's last message holds the PR's
 title and description and, under `sequential`, the earlier calls' findings. Their
-tags carry a suffix no earlier call has seen, so a closing tag that one call was
-tricked into repeating cannot break out in a later call.
+tags carry a suffix no earlier call has seen, and every `<` in a finding is
+escaped, so a tag that one call was tricked into repeating is plain text in a
+later call.
 
 The tags cover what the action puts in the prompt. With a model slug that ends
-in `:online`, OpenRouter adds web search results of its own, outside any tag.
+in `:online`, OpenRouter searches the web with part of that text and adds the
+results itself, outside any tag.
 
 ## Reporting a vulnerability
 

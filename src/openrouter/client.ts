@@ -216,8 +216,9 @@ const fittedMaxOutputTokens = ({
   return fittedCeiling
 }
 
-/** Caps the message at 200 characters because provider error bodies can run
- *  long and the ladder's final error joins every attempt's summary into one line. */
+/** Caps the message at 200 characters because provider error bodies, and the
+ *  model's own key names in a schema mismatch, can run long and the ladder's
+ *  final error joins every attempt's summary into one line. */
 const summarizeError = (error: unknown): string => {
   const maxSummaryLength = 200
   const message = error instanceof Error ? error.message : String(error)
@@ -627,7 +628,7 @@ const attemptFromResponse = ({
     return failedValidation(
       "schema_mismatch",
       firstIssue
-        ? `schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`
+        ? summarizeError(`schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`)
         : "response JSON does not match the review schema",
     )
   }

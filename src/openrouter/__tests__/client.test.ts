@@ -1293,6 +1293,24 @@ describe("requestReview", () => {
     ])
   })
 
+  it("cuts a schema mismatch summary that names a long key at 200 characters", async () => {
+    const longKeyResult: ModelCallResult = {
+      ...acceptedResult,
+      text: JSON.stringify({ ...acceptedReview, ["k".repeat(500)]: true }),
+    }
+    const stub = makeClientStubs({
+      modelResults: [{ value: longKeyResult }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts.map(({ errorSummary }) => errorSummary)).toEqual([
+      `schema mismatch at : Unrecognized key: "${"k".repeat(160)}…`,
+      null,
+    ])
+  })
+
   it.each([408, 429])("retries the same model once on a %i", async (statusCode) => {
     const stub = makeClientStubs({
       modelResults: [{ error: makeStatusError(statusCode) }, { value: acceptedResult }],

@@ -379,6 +379,13 @@ export const buildUserPrompt = ({
   return sections.filter((section) => section !== "").join("\n\n")
 }
 
+/** JSON with every "<" escaped, so no text in a finding forms a tag. The model
+ *  that wrote the findings had seen the shared message's tags, which are still
+ *  the real ones when a later phase reads its copy. */
+const serializePriorFindings = (priorFindings: Finding[]): string => {
+  return JSON.stringify(priorFindings, null, 2).replaceAll("<", "\\u003c")
+}
+
 /**
  * Assembles the last message of a split review's phase, the only text that
  * differs between phases.
@@ -408,7 +415,7 @@ export const buildPassMessage = ({
       ? ""
       : [
           `<${priorFindingsTag} note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">`,
-          JSON.stringify(priorFindings, null, 2),
+          serializePriorFindings(priorFindings),
           `</${priorFindingsTag}>`,
         ].join("\n")
 
