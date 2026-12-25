@@ -17,7 +17,7 @@ const isDuplicate = (candidate: Finding, kept: Finding): boolean => {
 }
 
 /**
- * Threshold-filter, dedupe, sort, and (only when a cap was provided) cap.
+ * Threshold-filter, sort, dedupe, and (only when a cap was provided) cap.
  * Dedupe keeps the higher severity, then the higher confidence, when two
  * findings of the same category overlap in the same file. Duplicates between
  * review phases are collapsed earlier, by merge-phase-findings.ts, without the
@@ -37,10 +37,8 @@ export const selectFindings = <FindingType extends Finding>({
   )
   const droppedBelowThreshold = findings.length - aboveThreshold.length
 
-  // Sort with the full comparator before deduping — dedupe preserves order,
-  // so the kept finding in any duplicate pair is always the more severe one,
-  // or the more confident one at equal severity (ties broken deterministically
-  // by file, then line), and the result needs no second sort.
+  // Dedupe keeps the first finding of each overlapping pair. Sorting before it
+  // makes that the higher-ranked finding, and the result needs no second sort.
   const sorted = aboveThreshold.toSorted((first, second) => {
     const rankDifference = compareBySeverityThenConfidence(first, second)
 
