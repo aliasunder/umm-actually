@@ -58,6 +58,7 @@ import {
   conventionsRenderInFull,
   estimateTokens,
   generateDelimiterNonce,
+  type PriorBotComment,
   type PromptFile,
 } from "./review/prompt.js"
 import { filterNonFindings } from "./review/filter-non-findings.js"
@@ -91,7 +92,7 @@ export type ReviewContext = {
   relatedDocs: PromptFile[]
   annotatedDiff: string
   priorFindings: Finding[]
-  priorBotComments: string[]
+  priorBotComments: PriorBotComment[]
 }
 
 export type GenerateFindings = (reviewContext: ReviewContext) => Promise<StructuredReviewResult>
@@ -128,8 +129,10 @@ export type OrchestrateDeps = {
   registerCancellationCleanup?: (cleanup: () => Promise<void>) => () => void
 }
 
-/** Bounds token cost of prior bot comments in the prompt (~200 tokens each). */
-const PRIOR_COMMENT_CAP = 30
+/** Bounds the token cost of prior bot comments in the prompt. A finding runs to
+ *  about 300 tokens and a reply to about 85, so 100 answered findings take
+ *  roughly 39,000. */
+const PRIOR_COMMENT_CAP = 100
 
 /** Strips the trailing dedup anchor from a comment body so the model
  *  doesn't see the dedup infrastructure in the prior-comments section. */
@@ -153,12 +156,38 @@ const buildSkipBody = ({
   return `**umm-actually** — review skipped\n\n${reason}${detailSection}\n\n---\n*umm-actually*`
 }
 
-type InlineCommentState = {
-  anchors: AnchorEntry[]
-  commentBodies: string[]
+/** A prior bot comment with the time it was posted, an ISO 8601 string in UTC. */
+type DatedBotComment = PriorBotComment & { createdAt: string }
+
+/** The newest prior bot comments, oldest first, without their dedup anchors.
+ *  Inline and issue comments are ordered together, so neither kind is cut
+ *  before the other. */
+const selectPriorBotComments = (
+  comments: ReadonlyArray<DatedBotComment>,
+  logger: Logger,
+): PriorBotComment[] => {
+  // Both of GitHub's APIs write the time in one fixed-width form, so text
+  // order is time order
+  const oldestFirst = comments.toSorted((left, right) => {
+    return left.createdAt.localeCompare(right.createdAt)
+  })
+  const selected = oldestFirst.slice(-PRIOR_COMMENT_CAP)
+
+  if (selected.length < oldestFirst.length) {
+    logger.info("oldest prior bot comments left out of the prompt", {
+      sentCount: selected.length,
+      leftOutCount: oldestFirst.length - selected.length,
+    })
+  }
+  return selected.map(({ body, thread }) => ({ body: stripAnchorComment(body), thread }))
 }
 
-/** Anchors and raw bodies from the bot's inline review comments. Empty on
+type InlineCommentState = {
+  anchors: AnchorEntry[]
+  comments: DatedBotComment[]
+}
+
+/** Anchors, bodies and threads of the bot's inline review comments. Empty on
  *  fetch failure — findings then post as new; duplicates beat losing them. */
 const fetchInlineCommentState = async (
   { githubClient, prNumber }: { githubClient: GithubClient; prNumber: number },
@@ -170,20 +199,24 @@ const fetchInlineCommentState = async (
     })
     return {
       anchors: extractAnchors(existingComments),
-      commentBodies: existingComments.map((comment) => comment.body),
+      comments: existingComments.map(({ body, createdAt, isResolved, maintainerReplies }) => ({
+        body,
+        createdAt,
+        thread: { isResolved, maintainerReplies },
+      })),
     }
   } catch (fetchError) {
     logger.warn("failed to fetch inline comments — treating their findings as new", {
       error: describeError(fetchError),
     })
-    return { anchors: [], commentBodies: [] }
+    return { anchors: [], comments: [] }
   }
 }
 
 type IssueCommentState = {
   statusCommentExists: boolean
   anchors: AnchorEntry[]
-  findingBodies: string[]
+  findingComments: DatedBotComment[]
 }
 
 /** The bot's issue comments carry the rest of the cross-run state: the
@@ -215,13 +248,13 @@ const fetchIssueCommentState = async (
           originalLine: null,
         })),
       ),
-      findingBodies: findingComments.map((comment) => comment.body),
+      findingComments: findingComments.map((comment) => ({ ...comment, thread: null })),
     }
   } catch (fetchError) {
     logger.warn("failed to fetch issue comments — treating as a first run", {
       error: describeError(fetchError),
     })
-    return { statusCommentExists: false, anchors: [], findingBodies: [] }
+    return { statusCommentExists: false, anchors: [], findingComments: [] }
   }
 }
 
@@ -1149,8 +1182,8 @@ const runReviewPipeline = async (
       logger,
     )
 
-  // Prior bot comments go into the prompt, so the model sees what is already
-  // posted and skips conceptual duplicates. Positional dedup uses them too
+  // Prior bot comments go into the prompt with the maintainers' replies, so the
+  // model sees what is already posted or settled. Positional dedup uses them too
   const inlineState = await fetchInlineCommentState(
     { githubClient, prNumber: prContext.prNumber },
     logger,
@@ -1159,9 +1192,10 @@ const runReviewPipeline = async (
     { githubClient, prNumber: prContext.prNumber },
     logger,
   )
-  const priorBotComments = [...inlineState.commentBodies, ...issueState.findingBodies]
-    .map(stripAnchorComment)
-    .slice(-PRIOR_COMMENT_CAP)
+  const priorBotComments = selectPriorBotComments(
+    [...inlineState.comments, ...issueState.findingComments],
+    logger,
+  )
 
   // Each phase makes one model call, and the stages run in order
   const runPhase: RunPhase = ({ phase, priorFindings }) => {
@@ -1235,16 +1269,15 @@ const runReviewPipeline = async (
 
     if (tier) {
       dedupCounts[tier]++
-      // Positional is the common case and would be noisy — log only the
-      // higher tiers, which need the title evidence for diagnosis.
-      if (tier === "content" || tier === "title") {
-        logger.info(`${tier}-tier dedup suppressed finding`, {
-          file: finding.file,
-          line: finding.line,
-          category: finding.category,
-          title: finding.title,
-        })
-      }
+      // Logged for every tier, because this line is the only trace of a fix that
+      // did not work. The model reports that defect where the first finding sat,
+      // and the positional tier drops it
+      logger.info(`${tier}-tier dedup suppressed finding`, {
+        file: finding.file,
+        line: finding.line,
+        category: finding.category,
+        title: finding.title,
+      })
     } else {
       newFindings.push(finding)
     }

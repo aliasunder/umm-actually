@@ -72,6 +72,22 @@ const isDeadlineExceeded = (error: unknown): boolean => {
   )
 }
 
+/** Finds each account the model gives of a finding it left out because of a
+ *  reply, in the form PRIOR_BOT_COMMENTS_RULE (prompt.ts) asks for. Models often
+ *  write the whole analysis as one line, so an entry ends at the next entry as
+ *  well as at a line break. */
+const LEFT_OUT_PATTERN = /\bleft out:.*?(?=\bleft out:|$)/gim
+
+/** The last entry of a one-line analysis would carry the rest of the analysis
+ *  into the log. An entry's own text is seldom longer than this. */
+const LEFT_OUT_ENTRY_CHARACTERS = 300
+
+const findLeftOutEntries = (analysis: string): string[] => {
+  return Array.from(analysis.matchAll(LEFT_OUT_PATTERN), ([entry]) => {
+    return entry.slice(0, LEFT_OUT_ENTRY_CHARACTERS).toWellFormed().trim()
+  })
+}
+
 /** Runs one phase and reports how it ended. It never rejects, so a failed
  *  phase does not cancel its siblings. */
 const settlePhase = async (
@@ -94,6 +110,14 @@ const settlePhase = async (
       phase: phase.id,
       analysis: result.review.analysis,
     })
+    const leftOutEntries = findLeftOutEntries(result.review.analysis)
+
+    if (leftOutEntries.length > 0) {
+      logger.info("findings the model says it left out", {
+        phase: phase.id,
+        leftOutEntries,
+      })
+    }
     return { phase, status: "completed", result }
   } catch (error) {
     logger.warn("review phase failed", {

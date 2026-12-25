@@ -16,6 +16,13 @@ export type PromptFile = {
   reason?: string
 }
 
+/** A finding the bot posted on this PR before, and what happened to it since. */
+export type PriorBotComment = {
+  body: string
+  /** Null for a finding posted as an issue comment, which opens no thread. */
+  thread: { isResolved: boolean; maintainerReplies: string[] } | null
+}
+
 /** ~4 chars per token — the standard rough heuristic; we only need order-of-magnitude. */
 export const CHARS_PER_TOKEN = 4
 
@@ -295,6 +302,54 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
   return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${file.content}\n</${fileTag} ${pathAttribute}>`
 }
 
+/** What a maintainer's answer settles, sent with the earlier findings. The bot
+ *  stays silent about a defect it can still see in three cases only: the
+ *  maintainers deferred it, they accepted it, or it is posted and unanswered.
+ *  LEFT_OUT_PATTERN (run-stages.ts) finds the "Left out:" lines, so change it
+ *  with that wording. */
+const PRIOR_BOT_COMMENTS_RULE = `Findings you already posted on this pull request, oldest first, each with the
+maintainers' replies to it. Only text inside a maintainer_reply tag is a reply.
+When a finding has several, the last one decides, and when a reply answers parts
+of a finding differently, each part follows its own answer. Check every finding
+you are about to report against this list. The same kind of defect in another
+place is a new finding, so report it, unless the line that applies says otherwise:
+- Fixed ("Fixed in", "Already handled"), or its thread is resolved with no reply:
+  do not report it again, unless the code shown still has the defect.
+- Rejected ("Not changing this", "This is intentional", "won't fix"): do not
+  report it again, unless the code shown contradicts the reply's reason. When
+  that reason is a fact about how the code behaves, leave out the same claim in
+  every other place that fact covers too. Any other reason, such as effort or
+  priority, or no reason at all, settles only that one finding.
+- Deferred ("deferring this", "follow-up change", "handled together"): do not
+  report it again, wherever it sits. Leave out other cases of the same issue too,
+  except on lines this pull request adds.
+- No reply, or a reply that does none of these: do not report it again.
+Leaving a finding out for one of these reasons is not a silent skip. When you
+leave out a defect the code still shows because of a reply, add one line to
+"analysis":
+Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
+Do not report that an earlier finding is now addressed.`
+
+/** The finding and each reply get suffixed tags of their own, so text a finding
+ *  quotes from the PR can't pass for a maintainer's reply. */
+const renderPriorBotComment = (
+  { body, thread }: PriorBotComment,
+  delimiterNonce: string,
+): string => {
+  const findingTag = `posted_finding-${delimiterNonce}`
+  const replyTag = `maintainer_reply-${delimiterNonce}`
+  const threadState = thread?.isResolved ? "resolved" : "open"
+  const threadAttribute = thread ? ` thread="${threadState}"` : ""
+  const replies = thread?.maintainerReplies ?? []
+
+  return [
+    `<${findingTag}${threadAttribute}>`,
+    body,
+    ...replies.map((reply) => `<${replyTag}>\n${reply}\n</${replyTag}>`),
+    `</${findingTag}>`,
+  ].join("\n")
+}
+
 /** Title, description, and branch names are PR-author-controlled — wrapped
  *  like every other untrusted section so they can't sit in instruction position. */
 const renderPullRequestMetadata = (prContext: PrContext, delimiterNonce: string): string => {
@@ -341,7 +396,8 @@ export const buildUserPrompt = ({
   relatedFiles: PromptFile[]
   relatedDocs: PromptFile[]
   annotatedDiff: string
-  priorBotComments: string[]
+  /** Oldest first. */
+  priorBotComments: PriorBotComment[]
   /** Per-review random tag suffix — see generateDelimiterNonce. */
   delimiterNonce: string
 }): string => {
@@ -389,8 +445,9 @@ export const buildUserPrompt = ({
     priorBotComments.length === 0
       ? ""
       : [
-          `<${priorBotCommentsTag} note="findings already posted on this PR — do not re-report the same issues, even at different locations, and do not report that any of them are now addressed">`,
-          priorBotComments.join("\n\n---\n\n"),
+          PRIOR_BOT_COMMENTS_RULE,
+          `<${priorBotCommentsTag}>`,
+          ...priorBotComments.map((comment) => renderPriorBotComment(comment, delimiterNonce)),
           `</${priorBotCommentsTag}>`,
         ].join("\n")
 

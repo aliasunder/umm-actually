@@ -3,7 +3,12 @@ import type { PostModelCallPayload } from "@openrouter/agent"
 import parseDiff from "parse-diff"
 import { describe, expect, it, vi } from "vitest"
 import type { ActionConfig } from "../config.js"
-import type { CheckRunConclusion, CheckRunOutput, GithubClient } from "../github/client.js"
+import type {
+  CheckRunConclusion,
+  CheckRunOutput,
+  ExistingReviewComment,
+  GithubClient,
+} from "../github/client.js"
 import type { PrContext } from "../github/event.js"
 import type { ContextReader } from "../context/workspace.js"
 import {
@@ -16,7 +21,12 @@ import {
   type SplitPhaseRequest,
   type StructuredReviewResult,
 } from "../openrouter/client.js"
-import { buildUserPrompt, estimateTokens, type PromptFile } from "../review/prompt.js"
+import {
+  buildUserPrompt,
+  estimateTokens,
+  type PriorBotComment,
+  type PromptFile,
+} from "../review/prompt.js"
 import { annotateDiff } from "../diff/annotate-diff.js"
 import { computeCommentableLines } from "../diff/commentable-lines.js"
 import type { AttributedFinding, Finding, ReviewResponse } from "../review/finding.js"
@@ -3743,20 +3753,27 @@ index 3333333..4444444 100644
   })
 
   describe("cross-run dedup", () => {
+    const COMMENT_TIME = "2026-01-02T10:00:00Z"
     const existingComment = (
       body: string,
-      positions: { line?: number | null; originalLine?: number | null } = {},
-    ) => ({
+      overrides: Partial<Omit<ExistingReviewComment, "body">> = {},
+    ): ExistingReviewComment => ({
       path: "src/greeter.ts",
       body,
-      line: positions.line ?? null,
-      originalLine: positions.originalLine ?? null,
+      line: null,
+      originalLine: null,
+      createdAt: COMMENT_TIME,
+      isResolved: false,
+      maintainerReplies: [],
+      ...overrides,
     })
     const statusComment = {
       body: `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc1234\``,
+      createdAt: COMMENT_TIME,
     }
     const issueFinding = (key: string) => ({
       body: `finding text\n\n<!-- umm-actually:${key} -->`,
+      createdAt: COMMENT_TIME,
     })
 
     it("first run — no bot comments: posts findings and creates the status comment", async () => {
@@ -3872,7 +3889,10 @@ index 3333333..4444444 100644
       const stubs = makeOrchestrateDeps({
         githubClient: {
           fetchBotIssueComments: async () => [
-            { body: `finding text quoting \`${STATUS_ANCHOR}\` mid-body` },
+            {
+              body: `finding text quoting \`${STATUS_ANCHOR}\` mid-body`,
+              createdAt: COMMENT_TIME,
+            },
           ],
         },
       })
@@ -4112,6 +4132,38 @@ index 3333333..4444444 100644
       ])
     })
 
+    it("logs a finding the positional tier drops, the only trace of a fix that did not work", async () => {
+      const droppedFinding = makeFinding({ line: 145, title: "Trim the name before the check" })
+      const stubs = makeOrchestrateDeps({
+        fixtureResult: { review: { analysis: "checked", findings: [droppedFinding] } },
+        githubClient: {
+          fetchBotReviewComments: async () => [
+            existingComment(
+              `**Guard the empty name**\n\n<!-- umm-actually:${computeAnchorKey(droppedFinding)} -->`,
+              { line: 145, maintainerReplies: ["Fixed in abc1234."] },
+            ),
+          ],
+        },
+      })
+      const logger = createTestLogger()
+
+      const result = await orchestrate(stubs.deps, logger)
+
+      expect(result.findingsCount).toBe(0)
+      expect(logsWithMessage(logger, "positional-tier dedup suppressed finding")).toEqual([
+        {
+          level: "info",
+          message: "positional-tier dedup suppressed finding",
+          data: {
+            file: droppedFinding.file,
+            line: 145,
+            category: droppedFinding.category,
+            title: "Trim the name before the check",
+          },
+        },
+      ])
+    })
+
     it("legacy title-hash anchors don't dedup", async () => {
       const stubs = makeOrchestrateDeps({
         githubClient: {
@@ -4270,7 +4322,7 @@ index 3333333..4444444 100644
       ])
     })
 
-    const priorBotCommentsFrom = (stubs: RecordingStubs): string[] => {
+    const priorBotCommentsFrom = (stubs: RecordingStubs): PriorBotComment[] => {
       const context = stubs.generateFindingsCalls[0]
 
       if (!context) {
@@ -4279,12 +4331,18 @@ index 3333333..4444444 100644
       return context.priorBotComments
     }
 
-    it("passes prior bot comment bodies (anchor-stripped) to generateFindings", async () => {
+    it("passes prior findings to generateFindings with their threads and without their anchors", async () => {
       const commentBody =
-        "**[high/correctness]** Fix null check\n\nDescription.\n\n<!-- umm-actually:src/greeter.ts:correctness:99 -->"
+        "**Fix null check**\n\nDescription.\n\n<!-- umm-actually:src/greeter.ts:correctness:99 -->"
       const stubs = makeOrchestrateDeps({
         githubClient: {
-          fetchBotReviewComments: async () => [existingComment(commentBody, { line: 99 })],
+          fetchBotReviewComments: async () => [
+            existingComment(commentBody, {
+              line: 99,
+              isResolved: true,
+              maintainerReplies: ["Fixed in abc1234."],
+            }),
+          ],
           fetchBotIssueComments: async () => [
             statusComment,
             issueFinding("src/other.ts:security:50"),
@@ -4296,9 +4354,40 @@ index 3333333..4444444 100644
       await orchestrate(stubs.deps, logger)
 
       expect(priorBotCommentsFrom(stubs)).toEqual([
-        "**[high/correctness]** Fix null check\n\nDescription.",
-        "finding text",
+        {
+          body: "**Fix null check**\n\nDescription.",
+          thread: { isResolved: true, maintainerReplies: ["Fixed in abc1234."] },
+        },
+        { body: "finding text", thread: null },
       ])
+    })
+
+    it("orders inline and issue comments together, oldest first", async () => {
+      const stubs = makeOrchestrateDeps({
+        githubClient: {
+          fetchBotReviewComments: async () => [
+            existingComment("inline, fourth", { createdAt: "2026-01-02T13:00:00Z" }),
+            existingComment("inline, second", { createdAt: "2026-01-02T11:00:00Z" }),
+          ],
+          fetchBotIssueComments: async () => [
+            { body: "issue, third", createdAt: "2026-01-02T12:00:00Z" },
+            { body: "issue, first", createdAt: "2026-01-01T23:00:00Z" },
+          ],
+        },
+      })
+      const logger = createTestLogger()
+
+      await orchestrate(stubs.deps, logger)
+
+      expect(priorBotCommentsFrom(stubs).map((comment) => comment.body)).toEqual([
+        "issue, first",
+        "inline, second",
+        "issue, third",
+        "inline, fourth",
+      ])
+      expect(logsWithMessage(logger, "oldest prior bot comments left out of the prompt")).toEqual(
+        [],
+      )
     })
 
     it("excludes the status comment from prior bot comments", async () => {
@@ -4314,26 +4403,50 @@ index 3333333..4444444 100644
       expect(priorBotCommentsFrom(stubs)).toEqual([])
     })
 
-    it("caps prior bot comments at 30", async () => {
-      const comments = Array.from({ length: 40 }, (_, index) =>
-        existingComment(
-          `finding ${index}\n\n<!-- umm-actually:src/a.ts:correctness:${index + 1} -->`,
-          { line: index + 1 },
-        ),
-      )
-      const stubs = makeOrchestrateDeps({
-        githubClient: {
-          fetchBotReviewComments: async () => comments,
-        },
-      })
-      const logger = createTestLogger()
+    it.each([
+      { label: "an inline comment", oldestKind: "inline" },
+      { label: "an issue comment", oldestKind: "issue" },
+    ])(
+      "sends the newest 100 and leaves out the oldest when that is $label",
+      async ({ oldestKind }) => {
+        const minute = (index: number): string => {
+          return new Date(Date.UTC(2026, 0, 2, 0, index)).toISOString().replace(".000Z", "Z")
+        }
+        const oldest = { body: "the oldest", createdAt: minute(0) }
+        const newer = Array.from({ length: 100 }, (_, index) => ({
+          body: `finding ${index + 1}`,
+          createdAt: minute(index + 1),
+        }))
+        const inlineComments = [...newer.slice(0, 60), ...(oldestKind === "inline" ? [oldest] : [])]
+        const issueComments = [...newer.slice(60), ...(oldestKind === "issue" ? [oldest] : [])]
+        const stubs = makeOrchestrateDeps({
+          githubClient: {
+            fetchBotReviewComments: async () => {
+              return inlineComments.map(({ body, createdAt }) =>
+                existingComment(body, { createdAt }),
+              )
+            },
+            fetchBotIssueComments: async () => issueComments,
+          },
+        })
+        const logger = createTestLogger()
 
-      await orchestrate(stubs.deps, logger)
+        await orchestrate(stubs.deps, logger)
 
-      expect(priorBotCommentsFrom(stubs)).toEqual(
-        Array.from({ length: 30 }, (_, index) => `finding ${index + 10}`),
-      )
-    })
+        expect(priorBotCommentsFrom(stubs).map((comment) => comment.body)).toEqual(
+          newer.map((comment) => comment.body),
+        )
+        expect(logsWithMessage(logger, "oldest prior bot comments left out of the prompt")).toEqual(
+          [
+            {
+              level: "info",
+              message: "oldest prior bot comments left out of the prompt",
+              data: { sentCount: 100, leftOutCount: 1 },
+            },
+          ],
+        )
+      },
+    )
 
     it("passes empty prior bot comments on a first run", async () => {
       const stubs = makeOrchestrateDeps()

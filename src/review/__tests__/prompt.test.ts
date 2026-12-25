@@ -325,6 +325,31 @@ describe("buildSystemPrompt", () => {
   })
 })
 
+/** The wording a trial against both consumer models settled. A change to one
+ *  bullet can silence valid findings, so it needs a new trial. */
+const PRIOR_BOT_COMMENTS_RULE = `Findings you already posted on this pull request, oldest first, each with the
+maintainers' replies to it. Only text inside a maintainer_reply tag is a reply.
+When a finding has several, the last one decides, and when a reply answers parts
+of a finding differently, each part follows its own answer. Check every finding
+you are about to report against this list. The same kind of defect in another
+place is a new finding, so report it, unless the line that applies says otherwise:
+- Fixed ("Fixed in", "Already handled"), or its thread is resolved with no reply:
+  do not report it again, unless the code shown still has the defect.
+- Rejected ("Not changing this", "This is intentional", "won't fix"): do not
+  report it again, unless the code shown contradicts the reply's reason. When
+  that reason is a fact about how the code behaves, leave out the same claim in
+  every other place that fact covers too. Any other reason, such as effort or
+  priority, or no reason at all, settles only that one finding.
+- Deferred ("deferring this", "follow-up change", "handled together"): do not
+  report it again, wherever it sits. Leave out other cases of the same issue too,
+  except on lines this pull request adds.
+- No reply, or a reply that does none of these: do not report it again.
+Leaving a finding out for one of these reasons is not a silent skip. When you
+leave out a defect the code still shows because of a reply, add one line to
+"analysis":
+Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
+Do not report that an earlier finding is now addressed.`
+
 describe("buildUserPrompt", () => {
   it("is deterministic for the same inputs", () => {
     expect(buildUserPrompt(makeUserPromptParts())).toBe(buildUserPrompt(makeUserPromptParts()))
@@ -341,7 +366,7 @@ describe("buildUserPrompt", () => {
           reason: "mentions src/greeter.ts",
         },
       ],
-      priorBotComments: ["**Fix null check**"],
+      priorBotComments: [{ body: "**Fix null check**", thread: null }],
     })
 
     expect(userPrompt).toBe(
@@ -380,8 +405,11 @@ See src/greeter.ts
      1 + export const greet
 </diff-abc123def456>
 
-<prior_bot_comments-abc123def456 note="findings already posted on this PR — do not re-report the same issues, even at different locations, and do not report that any of them are now addressed">
+${PRIOR_BOT_COMMENTS_RULE}
+<prior_bot_comments-abc123def456>
+<posted_finding-abc123def456>
 **Fix null check**
+</posted_finding-abc123def456>
 </prior_bot_comments-abc123def456>`,
     )
   })
@@ -578,28 +606,62 @@ See src/greeter.ts
     // Positive anchor first — an empty prompt would also pass the negative check
     expect(userPrompt).toContain("<diff-abc123def456")
     expect(userPrompt).not.toContain("prior_bot_comments")
+    expect(userPrompt).not.toContain("maintainer")
   })
 
-  it("includes prior bot comments with a do-not-re-report instruction when present", () => {
+  it("sends each prior finding with its thread's state and the maintainers' replies, after the rule", () => {
     const userPrompt = buildUserPrompt({
       ...makeUserPromptParts(),
       priorBotComments: [
-        "**[high/correctness]** Fix null check\n\nDescription here.",
-        "**[medium/security]** Sanitize input\n\nAnother finding.",
+        {
+          body: "**Fix null check**\n\nDescription here.",
+          thread: { isResolved: true, maintainerReplies: ["Fixed in abc1234."] },
+        },
+        {
+          body: "**Sanitize input**",
+          thread: {
+            isResolved: false,
+            maintainerReplies: [
+              "Not changing this: the caller checks it.",
+              "On reflection, fixed.",
+            ],
+          },
+        },
+        { body: "**Close the handle**", thread: { isResolved: false, maintainerReplies: [] } },
+        { body: "**Update the guide**", thread: null },
       ],
     })
 
-    expect(userPrompt).toContain(
-      [
-        '<prior_bot_comments-abc123def456 note="findings already posted on this PR — do not re-report the same issues, even at different locations, and do not report that any of them are now addressed">',
-        "**[high/correctness]** Fix null check\n\nDescription here.",
-        "",
-        "---",
-        "",
-        "**[medium/security]** Sanitize input\n\nAnother finding.",
-        "</prior_bot_comments-abc123def456>",
-      ].join("\n"),
-    )
+    expect(
+      userPrompt.endsWith(`
+
+${PRIOR_BOT_COMMENTS_RULE}
+<prior_bot_comments-abc123def456>
+<posted_finding-abc123def456 thread="resolved">
+**Fix null check**
+
+Description here.
+<maintainer_reply-abc123def456>
+Fixed in abc1234.
+</maintainer_reply-abc123def456>
+</posted_finding-abc123def456>
+<posted_finding-abc123def456 thread="open">
+**Sanitize input**
+<maintainer_reply-abc123def456>
+Not changing this: the caller checks it.
+</maintainer_reply-abc123def456>
+<maintainer_reply-abc123def456>
+On reflection, fixed.
+</maintainer_reply-abc123def456>
+</posted_finding-abc123def456>
+<posted_finding-abc123def456 thread="open">
+**Close the handle**
+</posted_finding-abc123def456>
+<posted_finding-abc123def456>
+**Update the guide**
+</posted_finding-abc123def456>
+</prior_bot_comments-abc123def456>`),
+    ).toBe(true)
   })
 
   it("labels related files with their inclusion reason", () => {
