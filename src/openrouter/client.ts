@@ -546,8 +546,8 @@ const isBlankReview = (review: ReviewResponse): boolean => {
 }
 
 /** The models that reason about every review when a provider runs them
- *  properly, by the name a response gives them. Any other model may answer
- *  without reasoning, so its count proves nothing. */
+ *  properly, by the name a response gives them. Leave out a model that may
+ *  answer without reasoning, because its sound reviews would fail. */
 const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set(["z-ai/glm-5.3-flash"])
 
 /** The highest reasoning token count of an answer that skipped its reasoning.
@@ -555,20 +555,12 @@ const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set(["z-ai/glm-5.3-flas
  *  than 1,000. */
 const MAX_SKIPPED_REASONING_TOKENS = 1
 
-const getReasoningTokens = (response: ResponsesResult): number | null => {
-  return response.usage?.outputTokensDetails.reasoningTokens ?? null
-}
-
 /** Some providers return a well-formed review without running the model's
  *  reasoning. Accepted, it would report a clean pass over code the model
  *  hardly considered. */
-const hasSkippedReasoning = (response: ResponsesResult): boolean => {
-  const reasoningTokens = getReasoningTokens(response)
-
+const hasSkippedReasoning = (routedModel: string, reasoningTokens: number | null): boolean => {
   if (reasoningTokens === null) return false
-  return (
-    ALWAYS_REASONING_MODELS.has(response.model) && reasoningTokens <= MAX_SKIPPED_REASONING_TOKENS
-  )
+  return ALWAYS_REASONING_MODELS.has(routedModel) && reasoningTokens <= MAX_SKIPPED_REASONING_TOKENS
 }
 
 /** The attempt a resolved SDK call records: accepted, or failed with the
@@ -596,7 +588,7 @@ const attemptFromResponse = ({
   // A Responses result's `id` is its generation id (`gen-…`)
   const generation: BilledGeneration = {
     generationId: response.id,
-    reasoningTokens: getReasoningTokens(response),
+    reasoningTokens: response.usage?.outputTokensDetails.reasoningTokens ?? null,
   }
   const failedAttempt = ({
     outcome,
@@ -659,7 +651,7 @@ const attemptFromResponse = ({
 
   // This skips failedValidation, which would blame an early stop by the
   // provider. The review is whole, so a stop is not what was wrong with it
-  if (hasSkippedReasoning(response)) {
+  if (hasSkippedReasoning(response.model, generation.reasoningTokens)) {
     return failedAttempt({
       outcome: "no_reasoning",
       errorSummary: `the provider reported a reasoning token count of ${generation.reasoningTokens}`,
@@ -916,7 +908,7 @@ export const createOpenRouterClient = ({
         // it, so the retry of a failed attempt starts a new session and gets a
         // provider chosen afresh. A context overflow needs no new session,
         // because a refused request ties the prompt to no provider
-        if (retryRemains && attemptResult.kind === "failed") {
+        if (attemptResult.kind === "failed") {
           sessionId = randomUUID()
         }
 
