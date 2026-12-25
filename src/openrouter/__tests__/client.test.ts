@@ -372,6 +372,7 @@ const sentCeilings = (stub: {
   }))
 }
 
+/** A UUID as `randomUUID()` writes it, in lowercase. */
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 /** The model and session id of every review request sent, in order. The id is
