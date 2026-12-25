@@ -47,10 +47,10 @@
     "eslint-config-prettier": "10.2.0",
     "husky": "9.1.7",
     "jiti": "2.7.0",
-    "lint-staged": "17.7.0",
+    "lint-staged": "17.7.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
   },
