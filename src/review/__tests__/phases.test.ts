@@ -248,7 +248,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags position searches whose guard drops a match at position 0", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (the test is ">= 0" or "!== -1") unless the code says position 0 is left out on purpose, as for a dotfile.',
+      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0" or "!== -1"). Boundary: do not flag it when the code says position 0 is left out on purpose, as for a dotfile.',
     )
   })
 
@@ -260,7 +260,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags a failed read that falls back to the destructive branch", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default. "Could not read" (EACCES, a parse error) must fail or take the branch that changes nothing.',
+      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default, except to grant access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
     )
   })
 
