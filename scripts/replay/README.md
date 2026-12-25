@@ -57,14 +57,15 @@ lists what each run found, by phase, severity and case. The run folder has one
 JSON file per case with each finding's full text.
 
 - **Judge the unjudged findings first,** on both sides, against the code at the
-  reviewed commit. Then compare again.
+  reviewed commit. Record each one in the claims file, then compare the run
+  folders again.
   - A known claim in new words: add its title and description to that claim's
     `otherWordings`.
   - A new finding: add it as a claim, `foundIn` the configurations that reported
     it (`before`, not `before-run-1`).
-- **Read the matches too** before a decision rests on them. Shared words can
-  mislead, and a match marked "ambiguous" had a second candidate with another
-  label.
+- **Read the matches too** before a decision rests on them. The command matches
+  by shared words, which can mislead. A match marked "ambiguous" had a second
+  candidate with another label.
 - **"Change":** two identical configurations would differ this much less than 5%
   of the time. At least six reviews must have moved, and a review that moved in
   two pairs of runs counts twice.
