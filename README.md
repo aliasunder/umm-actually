@@ -164,15 +164,11 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
     openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
 ```
 
-- **What it logs:** the `analysis` field of each completed review phase, as one JSON line with the message `review phase analysis` in the umm-actually step's log. The default `phases: combined` runs one phase per review; `parallel` and `sequential` each run three.
-- **Matching a finding:** search the analysis for the finding's title. An inline finding may have no line of its own, so search for its file path instead. The model is asked to write one line for each of these:
-  - **Changed file:** what it checked there.
-  - **New or changed test (`it()` block):** the test's name, the exact value it should expect, and whether it asserts that value.
-  - **Finding outside the diff:** `<finding title> — <path>: "<quoted passage>"`. For missing content, the passage is the nearest heading, followed by `(missing here)`.
-  - **Finding whose failure needs a runtime state:** `<finding title> — reached: <entry> → <failing line>`. The entry is what sets the failure off, such as a call site, a setting or an I/O call.
-- **Findings left out:** when existing code already stops the failure, the model is asked to post no finding and to write `<finding title> — blocked: <path>: "<line>"` instead, naming the line that stops it. Search the analysis for `blocked:` to see them.
-- **Findings already posted:** the analysis is logged only on runs with debug on. Turn it on and trigger a new review with a push or an `@umm review` comment (the Actions **Re-run** button replays the original run's workflow file, without the new `env:` line); the new review is a new model call and may not report the same finding. An `@umm review` comment runs the workflow file from the default branch, so the `env:` line must be merged there first.
-- **Who can read it:** the analysis quotes repository content, and anyone who can read the workflow's logs can read it. On a public repository, that is everyone.
+- **What it logs:** the `analysis` field of each completed review phase, as one JSON line with the message `review phase analysis`.
+- **Finding a line:** search for the finding's title, or for the file path of an inline finding. A finding whose failure needs a runtime state has a line in the form `<finding title> — reached: <entry> → <failing line>`.
+- **Findings left out:** search for `blocked:`. When existing code already stops the failure, the model posts no finding and writes `<finding title> — blocked: <path>: "<line>"`.
+- **Findings already posted:** turn debug on and push to trigger a new review, which may not report the same finding.
+- **Who can read it:** anyone who can read the workflow's logs. On a public repository, that is everyone.
 - **Values:** `debug`, `info` (the default), `warn`, or `error`, in any letter case. Any other value falls back to `info`.
 
 ## Roadmap
