@@ -11,7 +11,7 @@ import {
 } from "../phases.js"
 
 // Test-owned copies of the phase shapes: drift in a phase's id, section
-// order, or scope line fails here rather than passing through the resolver.
+// order, or scope titles fails here rather than passing through the resolver.
 const expectedCombinedPhase = {
   id: "combined",
   instructionSections: [
