@@ -39,8 +39,9 @@ the LLM — prompt injection by a malicious PR is part of the threat model. The
 action's blast radius is deliberately narrow: it writes only the PR review, PR
 comments and, when the token allows it, its own check run. It executes no code
 from the PR, and the recommended token is a GitHub App installation token scoped
-to `pull-requests: write` + `contents: read`. A successful injection can produce
-misleading review comments, not repository changes.
+to `pull-requests: write` + `contents: read`. A successful injection can mislead
+a review into a false comment or into leaving a finding out. It cannot change the
+repository.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
 suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
