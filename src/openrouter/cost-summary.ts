@@ -24,7 +24,7 @@ export const renderCostSummary = ({
   modelUsed: string
 }): string => {
   const rows = attempts.map((attempt, attemptIndex) => {
-    return `| ${attemptIndex + 1} | ${attempt.phase} | ${attempt.model} | ${attempt.outcome} | ${formatDuration(attempt.durationMs)} | ${formatTokens(attempt.promptTokens)} | ${formatTokens(attempt.completionTokens)} | ${formatCost(attempt.costUsd)} |`
+    return `| ${attemptIndex + 1} | ${attempt.phase} | ${attempt.model} | ${attempt.outcome} | ${formatDuration(attempt.durationMs)} | ${formatTokens(attempt.promptTokens)} | ${formatTokens(attempt.cachedPromptTokens)} | ${formatTokens(attempt.completionTokens)} | ${formatCost(attempt.costUsd)} |`
   })
 
   const knownCosts = attempts.flatMap((attempt) => {
@@ -42,8 +42,8 @@ export const renderCostSummary = ({
     "",
     `Model used: ${modelUsed}`,
     "",
-    "| attempt | phase | model | outcome | duration | prompt tokens | completion tokens | cost |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| attempt | phase | model | outcome | duration | prompt tokens | cached prompt tokens | completion tokens | cost |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
     totalLine,
