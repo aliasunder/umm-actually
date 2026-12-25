@@ -127,7 +127,7 @@ jobs:
           # automatically) |
           # sequential (the same three calls in order, each seeing the
           # earlier findings). Empty = combined
-          phases: ${{ vars.UMM_PHASES }}
+          phases: parallel
           # One shared token pool for all prompt context, spent in this
           # order: diff → priority docs (up to 10% of the budget, read
           # before changed files) → changed files → import-traced related
