@@ -1,0 +1,175 @@
+import { readFileSync } from "node:fs"
+import { z } from "zod"
+import {
+  FINDING_CATEGORIES,
+  FINDING_CONFIDENCES,
+  FINDING_SEVERITIES,
+} from "../../src/review/finding.js"
+
+const optionalText = z.string().optional()
+const optionalSwitch = z.boolean().optional()
+
+/** Action inputs by their ActionConfig names, as the strings a workflow passes.
+ *  The two credentials and `prNumberOverride` are left out: a replay takes its
+ *  key from the environment and its pull request from the case. */
+const reviewInputsSchema = z.strictObject({
+  model: optionalText,
+  fallbackModel: optionalText,
+  requestTimeoutSeconds: optionalText,
+  reviewTimeoutSeconds: optionalText,
+  maxFindings: optionalText,
+  severityThreshold: optionalText,
+  conventionsFile: optionalText,
+  conventionsBudgetTokens: optionalText,
+  phases: optionalText,
+  contextBudgetTokens: optionalText,
+  traceRelatedFiles: optionalSwitch,
+  maxScanFiles: optionalText,
+  maxScanBytes: optionalText,
+  maxRelatedFiles: optionalText,
+  maxRelatedDocs: optionalText,
+  priorityDocs: optionalText,
+  excludePaths: optionalText,
+  diffExcludePaths: optionalText,
+  respectLinguistGenerated: optionalSwitch,
+  costSummary: optionalSwitch,
+})
+
+export type ReviewInputs = z.infer<typeof reviewInputsSchema>
+
+/** Names become folder names, so they hold no path separator or space. */
+const folderSafeName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+
+const commitSha = z.string().regex(/^[0-9a-f]{40}$/)
+
+const reviewCaseSchema = z.strictObject({
+  id: folderSafeName,
+  repositoryUrl: z.string().min(1),
+  prNumber: z.int().positive(),
+  /** Title and description as they read when the original review ran. */
+  title: z.string(),
+  body: z.string().nullable(),
+  headRef: z.string(),
+  baseRef: z.string(),
+  headSha: commitSha,
+  /** The merge base of the pull request, so `git diff base head` is its diff. */
+  baseSha: commitSha,
+})
+
+export type ReviewCase = z.infer<typeof reviewCaseSchema>
+
+const caseFileSchema = z.strictObject({
+  /** Inputs every configuration starts from. */
+  inputs: reviewInputsSchema,
+  cases: z.array(reviewCaseSchema).min(1),
+})
+
+export type CaseFile = z.infer<typeof caseFileSchema>
+
+export const CLAIM_LABELS = ["valid", "rebutted", "other"] as const
+export type ClaimLabel = (typeof CLAIM_LABELS)[number]
+
+const claimSchema = z.strictObject({
+  caseId: folderSafeName,
+  /** `other` is a claim whose answer settles neither way, such as a deferral. */
+  label: z.enum(CLAIM_LABELS),
+  title: z.string().min(1),
+  description: z.string(),
+  category: z.enum(FINDING_CATEGORIES),
+  severity: z.enum(FINDING_SEVERITIES),
+  confidence: z.enum(FINDING_CONFIDENCES),
+  /** Configurations whose replay contributed the claim; empty for a claim from
+   *  the original review. */
+  foundIn: z.array(folderSafeName),
+  locations: z.array(z.strictObject({ file: z.string(), line: z.int().positive() })).min(1),
+})
+
+export type Claim = z.infer<typeof claimSchema>
+
+const claimFileSchema = z.strictObject({ claims: z.array(claimSchema) })
+
+const configurationSchema = z.strictObject({
+  name: folderSafeName,
+  // An unset model or phases input selects the action's default, which can cost
+  // ten times the intended model, so a configuration states both
+  inputs: reviewInputsSchema.extend({
+    model: z.string().min(1),
+    phases: z.string().min(1),
+  }),
+})
+
+export type Configuration = z.infer<typeof configurationSchema>
+
+const configurationFileSchema = z.array(configurationSchema).min(1)
+
+const replayedFindingSchema = z.strictObject({
+  phase: z.string(),
+  modelUsed: z.string(),
+  file: z.string(),
+  line: z.int().positive(),
+  category: z.enum(FINDING_CATEGORIES),
+  severity: z.enum(FINDING_SEVERITIES),
+  confidence: z.enum(FINDING_CONFIDENCES),
+  title: z.string(),
+  description: z.string(),
+  failureScenario: z.string(),
+  /** False for a finding posted as its own comment, outside the diff. */
+  inline: z.boolean(),
+})
+
+export type ReplayedFinding = z.infer<typeof replayedFindingSchema>
+
+/** Loose, so a field the client adds to its attempts is saved and read back. */
+const replayedAttemptSchema = z.looseObject({
+  phase: z.string(),
+  model: z.string(),
+  outcome: z.string(),
+  costUsd: z.number().nullable(),
+})
+
+export type ReplayedAttempt = z.infer<typeof replayedAttemptSchema>
+
+const replayOutcomeSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("reviewed") }),
+  z.strictObject({ status: z.literal("incomplete"), failedPhases: z.array(z.string()) }),
+  z.strictObject({ status: z.literal("skipped"), reason: z.string() }),
+  z.strictObject({ status: z.literal("failed"), error: z.string() }),
+])
+
+export type ReplayOutcome = z.infer<typeof replayOutcomeSchema>
+
+const caseResultSchema = z.strictObject({
+  configuration: folderSafeName,
+  inputs: reviewInputsSchema,
+  engineCommit: z.string(),
+  caseId: folderSafeName,
+  /** Hash of the case the engine read. Results compare only when it is equal. */
+  caseHash: z.string(),
+  outcome: replayOutcomeSchema,
+  findings: z.array(replayedFindingSchema),
+  /** Posted comments that matched no structured finding of any phase. */
+  unidentifiedCommentCount: z.int().nonnegative(),
+  attempts: z.array(replayedAttemptSchema),
+  durationMs: z.number().nonnegative(),
+})
+
+export type CaseResult = z.infer<typeof caseResultSchema>
+
+const readJsonFile = <Schema extends z.ZodType>(path: string, schema: Schema): z.infer<Schema> => {
+  const parsed = schema.safeParse(JSON.parse(readFileSync(path, "utf8")))
+
+  if (!parsed.success) {
+    throw new Error(`${path} is not in the expected format:\n${z.prettifyError(parsed.error)}`)
+  }
+  return parsed.data
+}
+
+export const readCaseFile = (path: string): CaseFile => readJsonFile(path, caseFileSchema)
+
+export const readClaims = (path: string): Claim[] => readJsonFile(path, claimFileSchema).claims
+
+export const readConfigurations = (path: string): Configuration[] => {
+  return readJsonFile(path, configurationFileSchema)
+}
+
+export const readCaseResult = (path: string): CaseResult => readJsonFile(path, caseResultSchema)
