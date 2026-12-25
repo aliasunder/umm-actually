@@ -284,12 +284,6 @@ describe("REPORTING_RULES", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
   })
 
-  it("tells the model never to describe a removed diff line as present or added there", () => {
-    expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
-      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there.',
-    )
-  })
-
   it("requires a search before a missing-claim finding, and says what does not count as found", () => {
     const expectedMissingClaimRule = [
       "- Missing is a claim to check: before you report that a case has no test, that a document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",

@@ -346,8 +346,6 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   signature accepts is reached through that signature, even when no provided
   caller exists or the only caller checks first. Never block because the
   failure is rare, small, cheap or limited to the worst reasonable input size.
-- Removed lines: a diff line marked "-" is gone from that place after this
-  change, so never describe it as present or added there.
 - Missing is a claim to check: before you report that a case has no test, that
   a document, comment or description lacks something, or that an edit dropped
   it, look for it in the provided files.
