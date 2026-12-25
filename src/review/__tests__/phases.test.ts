@@ -145,18 +145,6 @@ describe("DIMENSION_CODE_QUALITY", () => {
     expect(normalized).toContain("URL.parse(req.originalUrl")
   })
 
-  it("exempts the comparison that narrows a .filter() callback from the truthy-check trigger", () => {
-    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
-      '- !== undefined / !== null guards where 0, "", and false are not legitimate values for the type → truthy/falsy check. Boundary: keep the explicit comparison when falsy values are meaningful for correctness, or when a .filter() callback compares its own parameter, which narrows the type as filter(Boolean) does not.',
-    )
-  })
-
-  it("keeps why-comments out of the long-comment signal", () => {
-    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
-      "a long explanatory comment is a signal to simplify the code instead. Boundary: a why-comment on a limit, a constant or an outside contract (a vendor quirk, a wire format) stays.",
-    )
-  })
-
   it("carries docs and comment concision triggers with a trim-safety boundary", () => {
     const normalized = DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")
     expect(normalized).toContain(
@@ -188,12 +176,6 @@ describe("DIMENSION_TEST_QUALITY", () => {
   it("accepts a loose matcher on the control call that proves a guard caused an empty result", () => {
     expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
       "A loose matcher is also enough for a control call, such as expect(list(root).length).toBeGreaterThan(0) beside expect(list(outside)).toEqual([]). It shows that the function returns results when the guard does not fire, which answers the early-return trap, so it is no wrong-item pass.",
-    )
-  })
-
-  it("flags an expected outcome that changed under a title or description of unchanged behavior", () => {
-    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
-      "Flag an existing test whose expected outcome changed while the PR title or description says behavior stays the same (a refactor, a rename); folding it() blocks into it.each can hide such a change. Boundary: a stricter assertion of the same outcome is not a change, and neither is one the title or description names.",
     )
   })
 
@@ -245,24 +227,6 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
       "apply filters and limits equivalently to each source BEFORE merging",
     )
     expect(normalized).toContain("TOCTOU gaps between stat/readdir")
-  })
-
-  it("flags position searches whose guard drops a match at position 0", () => {
-    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0"). Boundary: do not flag code that needs something before the match (a dotfile, items[index - 1]), or that says it skips position 0.',
-    )
-  })
-
-  it("flags a cached value that ignores the parameter it was computed from", () => {
-    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      "a module-level variable that keeps one value computed from a parameter and returns it to later calls whatever they pass (cached ??= read(path)). Boundary: do not flag a Map keyed by that parameter or a function that takes none.",
-    )
-  })
-
-  it("flags a failed read that falls back to the destructive branch", () => {
-    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that fallback, unless it opens access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
-    )
   })
 
   it("requires mechanism language to be earned by the implementation", () => {

@@ -120,9 +120,7 @@ Structure triggers:
   transpose silently → named-params object.
 - !== undefined / !== null guards where 0, "", and false are not legitimate
   values for the type → truthy/falsy check. Boundary: keep the explicit
-  comparison when falsy values are meaningful for correctness, or when a
-  .filter() callback compares its own parameter, which narrows the type as
-  filter(Boolean) does not.
+  comparison when falsy values are meaningful for correctness.
 - A guard immediately followed by property access on the guarded value →
   optional chaining (value?.prop ?? fallback).
 - A callback param () => T where every call site would pass an
@@ -145,9 +143,7 @@ format's.
 
 Comments earn their place with non-obvious domain context; never restate a
 self-documenting name; a long explanatory comment is a signal to simplify
-the code instead. Boundary: a why-comment on a limit, a constant or an outside
-contract (a vendor quirk, a wire format) stays. Regex constants get doc
-comments saying what they match.
+the code instead. Regex constants get doc comments saying what they match.
 
 Built-ins over manual string surgery: split/slice/index arithmetic on URLs,
 paths, query strings, headers, or dates — check for a stdlib parser
@@ -233,11 +229,6 @@ Report each gap with the specific untested scenario, after the search that
 "Missing is a claim to check" asks for. In changed test files,
 flag coverage regressions: removed it() blocks, weakened assertions (toBe →
 toBeDefined, exact match → toContain), and skipped or commented-out tests.
-Flag an existing test whose expected outcome changed while the PR title or
-description says behavior stays the same (a refactor, a rename); folding it()
-blocks into it.each can hide such a change. Boundary: a stricter assertion of
-the same outcome is not a change, and neither is one the title or description
-names.
 Filter and exclusion tests must seed data both inside AND outside the filter
 — exclusion is half the behavior.
 
@@ -276,10 +267,7 @@ Buffer.from() or DataView without byteOffset/byteLength (the one-arg form
 silently reads the whole backing buffer when the array is a subarray view).
 (d) Boundary and off-by-one — empty inputs; zero and one; inclusive vs
 exclusive ranges in slice, substring, and LIMIT/OFFSET; a truncation
-indicator ("N+") must fetch limit + 1 to detect overflow; a "> 0" test on
-indexOf, lastIndexOf, findIndex or search, which drops a match at position 0
-(write ">= 0"). Boundary: do not flag code that needs something before the
-match (a dotfile, items[index - 1]), or that says it skips position 0.
+indicator ("N+") must fetch limit + 1 to detect overflow.
 (e) Behavioral asymmetry — sibling code paths handling the same input
 variant differently; merge points combining parallel sources (cache + DB,
 two search modes) must apply filters and limits equivalently to each source
@@ -288,19 +276,12 @@ encodes structure and trimEnd() was meant); the same parameter defaulting
 differently across functions with no documented reason; config defaults
 diverging across layers (compose files, .env examples, generated templates,
 the config parser) — note "\${VAR:-}" yields an empty string, which bypasses
-code-level defaults that only apply when the var is absent; a module-level
-variable that keeps one value computed from a parameter and returns it to
-later calls whatever they pass (cached ??= read(path)). Boundary: do not flag a
-Map keyed by that parameter or a function that takes none.
+code-level defaults that only apply when the var is absent.
 (f) Input validation and error paths — unexpected parameter combinations
 that silently fall through where an error or early return is needed;
 case-sensitive comparisons on identifiers that arrive in mixed case (URLs,
 extensions, headers); error messages leaking internal paths or
-implementation state to clients; a failed read, parse or lookup whose fallback
-(a catch, "??") selects the branch that deletes, overwrites, skips a check or
-grants access. "Not set" (ENOENT, an absent key) may take that fallback, unless
-it opens access. "Could not read" (EACCES, a parse error) must fail or take the
-other branch.
+implementation state to clients.
 (g) Platform, encoding, and time — line handling that assumes \\n on
 possibly-CRLF content; timezone-naive or mixed UTC/local date logic;
 length/slice on multi-byte characters; TOCTOU gaps between stat/readdir and
