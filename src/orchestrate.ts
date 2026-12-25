@@ -132,7 +132,7 @@ export type OrchestrateDeps = {
 
 /** Bounds the token cost of prior bot comments in the prompt. A finding runs to
  *  about 300 tokens and a reply to about 85, so 100 answered findings take
- *  roughly 39,000. */
+ *  roughly 39,000, on top of contextBudgetTokens. */
 const PRIOR_COMMENT_CAP = 100
 
 /** Strips the trailing dedup anchor from a comment body so the model
@@ -189,8 +189,9 @@ type InlineCommentState = {
   comments: DatedBotComment[]
 }
 
-/** Anchors, bodies and threads of the bot's inline review comments. Empty on
- *  fetch failure — findings then post as new; duplicates beat losing them. */
+/** Anchors, bodies and threads of the bot's inline review comments. When the
+ *  fetch fails, the run knows no earlier inline finding and no reply, so a
+ *  finding can post again. A duplicate beats losing a finding. */
 const fetchInlineCommentState = async (
   { githubClient, prNumber }: { githubClient: GithubClient; prNumber: number },
   logger: Logger,
@@ -226,7 +227,8 @@ type IssueCommentState = {
 /** The bot's issue comments carry the rest of the cross-run state: the
  *  status comment's presence (the first-run signal) and dedup anchors from
  *  finding issue comments (anchor-line positions — issue comments aren't
- *  line-tracked). Fails open to a first run. */
+ *  line-tracked). When the fetch fails, the run continues as if the bot had posted
+ *  no issue comments, so a standalone finding can post again. */
 const fetchIssueCommentState = async (
   { githubClient, prNumber }: { githubClient: GithubClient; prNumber: number },
   logger: Logger,
@@ -1187,7 +1189,8 @@ const runReviewPipeline = async (
     )
 
   // Prior bot comments go into the prompt with the maintainers' replies, so the
-  // model sees what is already posted or settled. Positional dedup uses them too
+  // model sees what is already posted or settled. The duplicate check further down
+  // reads the anchors instead, which cover the comments the cap leaves out too
   const inlineState = await fetchInlineCommentState(
     { githubClient, prNumber: prContext.prNumber },
     logger,
@@ -1273,9 +1276,10 @@ const runReviewPipeline = async (
 
     if (tier) {
       dedupCounts[tier]++
-      // Logged for every tier, because this line is the only trace of a fix that
-      // did not work. The model reports that defect where the first finding sat,
-      // and the positional tier drops it
+      // Logged for every tier, because nothing else in the default log names a fix
+      // that did not work. The prompt lets the model report a finding again when
+      // its reply says "fixed" but the defect is still there, and this check then
+      // drops it as already posted
       logger.info(`${tier}-tier dedup suppressed finding`, {
         file: finding.file,
         line: finding.line,

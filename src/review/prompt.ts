@@ -16,7 +16,8 @@ export type PromptFile = {
   reason?: string
 }
 
-/** A finding the bot posted on this PR before, and what happened to it since. */
+/** A finding that an earlier run posted on this PR, and what happened to it since.
+ *  `priorFindings` are different: earlier phases of the same run reported them. */
 export type PriorBotComment = {
   body: string
   /** Null for a finding posted as an issue comment, which opens no thread and
@@ -302,11 +303,14 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
   return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${file.content}\n</${fileTag} ${pathAttribute}>`
 }
 
-/** What a maintainer's answer settles, sent with the earlier findings. The bot
- *  stays silent about a defect it can still see in three cases only: the
- *  maintainers deferred it, they accepted it, or it is posted and unanswered.
- *  LEFT_OUT_PATTERN (run-stages.ts) finds the "Left out:" lines, so change it
- *  with that wording. */
+/** What a maintainer's answer settles, sent with the earlier findings.
+ *  - The bot stays silent about a defect it can still see in three cases only: a
+ *    reply deferred it, a reply rejected it without denying the defect ("won't
+ *    fix"), or it is posted and no reply settles it.
+ *  - "Silent skip" refers to the "No silent skipping" rule in REPORTING_RULES
+ *    (phases.ts), which every system prompt carries.
+ *  - LEFT_OUT_PATTERN (run-stages.ts) finds the "Left out:" lines, so change it
+ *    with that wording. */
 const PRIOR_BOT_COMMENTS_RULE = `Findings you already posted on this pull request, oldest first, each with the
 maintainers' replies to it. Only text inside a maintainer_reply tag is a reply.
 When a finding has several, the last one decides, and when a reply answers parts
@@ -405,7 +409,7 @@ export const buildUserPrompt = ({
   relatedFiles: PromptFile[]
   relatedDocs: PromptFile[]
   annotatedDiff: string
-  /** Oldest first. */
+  /** PRIOR_BOT_COMMENTS_RULE tells the model this list is oldest first. */
   priorBotComments: PriorBotComment[]
   /** Per-review random tag suffix — see generateDelimiterNonce. */
   delimiterNonce: string
