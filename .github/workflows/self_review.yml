@@ -24,6 +24,10 @@ jobs:
   review:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2]
     if: >-
       (
         github.event_name == 'pull_request' &&
@@ -86,15 +90,17 @@ jobs:
       # existing fallbacks stay; priority_docs needs its README.md fallback,
       # because an empty value disables priority docs.
       - uses: ./
+        env:
+          LOG_LEVEL: debug
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
           # Full OpenRouter slug as listed on openrouter.ai/models — no
           # "openrouter/" prefix, e.g. deepseek/deepseek-v4-pro
-          model: ${{ vars.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4-6' }}
+          model: z-ai/glm-5.3-flash:online
           # Same slug format; tried after the primary model's attempts fail
           # (never on an auth or credit error). Empty = no fallback
-          fallback_model: ${{ vars.UMM_FALLBACK_MODEL }}
+          fallback_model: ''
           # Per-attempt cap on a single model request; a timed-out attempt
           # moves to fallback_model if one is set. Empty = 900
           request_timeout_seconds: ${{ vars.UMM_REQUEST_TIMEOUT_SECONDS }}
@@ -108,7 +114,7 @@ jobs:
           severity_threshold: ${{ vars.UMM_SEVERITY_THRESHOLD || 'low' }}
           # Repo-relative path to the conventions/instructions file fed to
           # the model
-          conventions_file: ${{ vars.UMM_CONVENTIONS_FILE || 'AGENTS.md' }}
+          conventions_file: PLANT_CONVENTIONS.md
           # Approximate token budget for the conventions file section.
           # Files over this are truncated; the status comment and check
           # details say when the whole file never reached the model. Empty = 8000
@@ -119,7 +125,7 @@ jobs:
           # README.md, docs/deploy/lightsail.md
           # No count cap — bounded only by the shared token budget below;
           # docs that don't fit are named in the review's context notes
-          priority_docs: ${{ vars.UMM_PRIORITY_DOCS || 'README.md' }}
+          priority_docs: ''
           # How the review dimensions are dispatched: combined (one model
           # call carrying every dimension) | parallel (three focused calls
           # side by side — deeper reads, roughly triple the prompt tokens,
@@ -127,7 +133,7 @@ jobs:
           # automatically) |
           # sequential (the same three calls in order, each seeing the
           # earlier findings). Empty = combined
-          phases: ${{ vars.UMM_PHASES }}
+          phases: parallel
           # One shared token pool for all prompt context, spent in this
           # order: diff → priority docs (up to 10% of the budget, read
           # before changed files) → changed files → import-traced related
