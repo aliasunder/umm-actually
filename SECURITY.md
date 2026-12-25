@@ -22,7 +22,8 @@ By design, the action sends this to the model you configure via OpenRouter:
 - the changed files, and files that import or mention them
 - the `conventions_file` (`AGENTS.md` by default) and the `priority_docs` files
   (`README.md` by default)
-- earlier PR comments by the account behind `github_token`
+- earlier PR comments by the account behind `github_token`, and the replies to
+  its review comments from people who can write to the repository
 
 With a model slug that ends in `:online`, OpenRouter also runs a web search, so
 a search engine receives a query built from part of that content.
@@ -50,6 +51,10 @@ With `phases: sequential`, each later call reads the earlier calls' findings,
 and a malicious PR could get an earlier call to copy a tag it saw into a
 finding. That copy is plain text in the later call: the findings sit in tags
 whose suffix no earlier call has seen, and every `<` in a finding is escaped.
+
+A reply on one of the bot's findings can make the next review leave a finding
+out. Only replies from people who can write to the repository reach the model.
+Any one of them can settle a finding, on their own PR too.
 
 The tags wrap only what the action puts in the prompt. With a model slug that
 ends in `:online`, OpenRouter adds web search results outside any tag, so text

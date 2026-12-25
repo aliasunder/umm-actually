@@ -7,6 +7,7 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 - Reviews the PR diff **and traces changed code into its callers** — regressions and pre-existing bugs in affected code are findings, not noise
 - Reads your repo's conventions file (`AGENTS.md` by default) and reviews against it
 - Posts one consolidated PR review when there are inline findings, with comments anchored to diff lines; completed runs also update a status comment, including when there are no findings
+- **Reads your replies** — the next review gets its earlier findings with your answers, and the model is told to leave out what you fixed, rejected or deferred (see [Replying to findings](#replying-to-findings))
 - Structured output end to end: every finding carries a category, severity, confidence, and a concrete failure scenario
 - **Drops non-findings before they post** — findings that conclude "no bug here" (an `N/A — …` title, a "no action needed" suggestion, a "…is correct" title) are filtered deterministically
 - Model-agnostic via OpenRouter — pick your model, see your per-call costs; every finding comment carries an `umm-actually · <model>` byline naming the model that produced that finding
@@ -114,7 +115,7 @@ An empty value, such as an unset repo variable, selects the input's default, so 
 1. Resolves the PR from the triggering event (supports `pull_request`, `pull_request_target`, and `issue_comment` events); once the PR context is known, opens a check run under the token's identity (best-effort — skipped when the token lacks `checks: write`)
 2. Fetches the unified diff via the GitHub API — PRs that exceed the API's diff size limit are skipped
 3. Reads the conventions file, priority docs within their reserved budget, and changed files; then traces imports and scans docs (`.md`, `.json`) with the remaining budget
-4. Builds a structured prompt that wraps PR content in tags with a random suffix, so PR text can't forge a closing tag to place text outside its tag; on re-runs, prior bot comment bodies are included so the model can self-suppress conceptual duplicates. Sends one request per review phase to OpenRouter (see the `phases` input for dispatch modes)
+4. Builds a structured prompt that wraps PR content in tags with a random suffix, so PR text can't forge a closing tag to place text outside its tag; on re-runs, the newest 100 of the bot's earlier findings are included, with the replies to them (see [Replying to findings](#replying-to-findings)). Sends one request per review phase to OpenRouter (see the `phases` input for dispatch modes)
 5. Validates each response against a strict Zod schema. Each model gets up to two attempts, then `fallback_model`, if set, is tried (see that input for timeouts and auth errors). A phase whose attempts all fail, or that reaches the shared review deadline, is named on the status comment and the check run while the other phases' findings still post; the run fails only when no phase completes
 6. Drops non-findings (see [Non-finding filter](#non-finding-filter)) and findings on files the model was never given or that diff exclusion removed (see [Unknown-file filter](#unknown-file-filter)), collapses findings that two phases reported on overlapping lines of the same file, then on re-runs deduplicates against previously posted bot comments (three-tier: positional match by hidden HTML anchor, content match by title similarity within 50 lines in the same file, or title-only match by high title similarity across any file)
 7. Filters remaining findings by severity threshold, drops the less severe of two same-category findings that overlap in the same file (at equal severity, the less confident one; when confidence matches too, the one on the later line), and caps if configured
@@ -125,6 +126,26 @@ An empty value, such as an unset repo variable, selects the input's default, so 
     - `neutral` for a skip
     - `failure` only when the pipeline itself errors
     - `cancelled` when the workflow run is cancelled mid-review (the action closes its own check on the way out instead of leaving it in progress)
+
+## Replying to findings
+
+To settle a finding, reply on its thread before you push again. The next review gets the reply, and the model is told to treat the finding by what the reply says:
+
+| Your reply                                                             | The same finding                                  | The same kind of defect in another place                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Fixed** — "Fixed in …", "Already handled"                            | Left out, unless the code still has the defect    | Reported                                                                  |
+| **Rejected** — "Not changing this", "This is intentional", "Won't fix" | Left out, unless the code contradicts your reason | Left out where your reason is a fact about the code that also holds there |
+| **Deferred** — "Deferring this to a follow-up change"                  | Left out                                          | Reported only on lines the PR adds                                        |
+| No reply                                                               | Left out                                          | Reported                                                                  |
+
+- **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
+- **Resolved without a reply:** counts as fixed.
+- **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
+- **A fix that didn't work:** a finding on the same lines as the first one is still dropped as a duplicate (step 6 above).
+- **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
+- **Seeing what was left out:** the run log lists both kinds at the default log level.
+  - `findings the model says it left out` names the earlier finding and the reply. It is the model's own account, so it can miss one or name one that isn't there.
+  - `positional-tier dedup suppressed finding`, and the same line for the `content` and `title` tiers, names every finding step 6 dropped as already posted.
 
 ## Non-finding filter
 
