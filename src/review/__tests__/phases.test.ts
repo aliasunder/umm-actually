@@ -263,7 +263,7 @@ describe("REPORTING_RULES", () => {
     expect(normalized).toContain("No environment-specific dismissals")
   })
 
-  it("requires an entry for every runtime state and lets only a quoted line or a missing entry block a finding", () => {
+  it("requires an entry for every runtime state and limits what may block a finding", () => {
     const expectedReachabilityRule = [
       '- Reachability proof: when a failure_scenario needs a runtime state (a value, a setting, a call order, an interleaving), trace that scenario from its entry to the failing line and add one line to "analysis" before reporting:',
       "<finding title> — reached: <entry> → <failing line>",
@@ -272,10 +272,10 @@ describe("REPORTING_RULES", () => {
       "When a line on that path stops the scenario (an early return, a schema .parse(), a default, a catch that already handles the error), write",
       '<finding title> — blocked: <path>: "<line>"',
       "and emit no finding; a recorded block is not a silent skip.",
-      'A scenario whose only entry is "a future caller" or "a file not shown" is "blocked: no entry".',
+      'A scenario that needs code nobody has written ("a future caller", "a later edit") is "blocked: no entry".',
       "Wrong: report that a worker reply of nextPage: 0 skips pages, when the reply is parsed with z.int().positive().",
       'Right: Reject a zero nextPage — blocked: src/reply.ts: "nextPage: z.int().positive()"',
-      "Boundary: only a quoted line or a missing entry blocks. Never block because the failure is rare, small or cheap, or needs the worst reasonable input size, and never because one caller checks an input the function itself accepts.",
+      "Boundary: a function with no caller in the provided files is still reached through its own signature, and one caller's check does not block an input the function itself accepts. Never block because the failure is rare, small or cheap, or needs the worst reasonable input size.",
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
