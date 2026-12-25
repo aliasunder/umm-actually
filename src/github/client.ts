@@ -177,6 +177,7 @@ query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
           comments(first: 100) {
             nodes {
               viewerDidAuthor
+              state
               author { __typename login }
               body
               createdAt
@@ -195,6 +196,8 @@ query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
 
 const threadCommentSchema = z.object({
   viewerDidAuthor: z.boolean(),
+  /** `SUBMITTED`, or `PENDING` for a draft. */
+  state: z.string(),
   /** Null once the author's account is deleted. */
   author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
   body: z.string(),
@@ -317,8 +320,8 @@ export const createGithubClient = (
   }
 
   /** The token identity's login — the author of everything this client
-   *  posts. Memoized: the login never changes within a run, and every method
-   *  comparing or resolving authorship needs it. App installation tokens
+   *  posts. Memoized: the login never changes within a run, and both methods
+   *  that read issue comments compare authors with it. App installation tokens
    *  resolve `viewer` to a Bot whose login usually already carries the
    *  `[bot]` suffix — append it only when absent, or the lookup targets a
    *  nonexistent `<slug>[bot][bot]` user. User tokens (PATs) post as the
@@ -437,7 +440,10 @@ export const createGithubClient = (
       const { pageInfo, nodes } = parsed.data.repository.pullRequest.reviewThreads
 
       for (const { isResolved, comments } of nodes) {
-        const [finding, ...replies] = comments.nodes
+        // Only the author of a draft sees it, and a personal token is its author.
+        // An unsent draft must not reach the model or settle a finding
+        const postedComments = comments.nodes.filter((comment) => comment.state === "SUBMITTED")
+        const [finding, ...replies] = postedComments
 
         if (finding?.viewerDidAuthor) botThreads.push({ finding, replies, isResolved })
       }

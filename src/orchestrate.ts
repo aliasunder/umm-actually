@@ -199,10 +199,15 @@ const fetchInlineCommentState = async (
     })
     return {
       anchors: extractAnchors(existingComments),
-      comments: existingComments.map(({ body, createdAt, isResolved, maintainerReplies }) => ({
+      comments: existingComments.map(({ body, createdAt, ...comment }) => ({
         body,
         createdAt,
-        thread: { isResolved, maintainerReplies },
+        thread: {
+          path: comment.path,
+          line: comment.line,
+          isResolved: comment.isResolved,
+          maintainerReplies: comment.maintainerReplies,
+        },
       })),
     }
   } catch (fetchError) {
