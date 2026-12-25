@@ -452,9 +452,9 @@ groups each value of the `phases` input dispatches) and `src/review/prompt.ts`
 
 **Phase/stage mechanics:** a phase is one model call covering a set of
 review dimensions. A stage groups the phases that run concurrently. Its first
-phase starts up to 20 seconds ahead of the others, so the provider can cache the
-text they all send before the others start. Stages run in order, and each later stage sees
-the earlier stages' findings.
+phase starts up to 20 seconds ahead of the others, so the provider can cache
+the text they all send. Stages run in order, and each later stage sees the
+earlier stages' findings.
 `combined` = 1 stage, 1 phase; `parallel` = 1 stage, 3 phases;
 `sequential` = 3 stages, 3 phases (1 each). The dispatch stack is
 `runStages` → `runStage` → `runPhase` in `src/review/run-stages.ts`;
@@ -463,13 +463,14 @@ cross-phase finding collapse lives in `src/review/merge-phase-findings.ts`.
 **What each call sends:** every phase of a review sends the same system prompt
 and the same first message, so the provider can read them from its cache.
 
-- `buildSystemPrompt` and `buildUserPrompt` take nothing that differs between
-  phases.
-- Text for one phase goes in its `pass` in `phases.ts`. `buildPassMessage` puts
-  it at the end of a second message, after the PR metadata and the earlier
+- Never pass `buildSystemPrompt` or `buildUserPrompt` anything that differs
+  between phases.
+- A phase's `pass` in `phases.ts` lists the sections of the shared instructions
+  that phase applies. `buildPassMessage` ends a second message with a scope line
+  and a copy of those sections, after the PR metadata and the earlier stages'
   findings.
-- A pass repeats its own checklists there, so a `DIMENSION_*` constant loads in
-  every call and a second time in the pass that owns it.
+- Because of that copy, a `DIMENSION_*` constant is sent in every call and once
+  more in the call whose pass lists it.
 - `combined` has no pass and sends no second message.
 
 When writing or updating a review instruction, follow this formula — each

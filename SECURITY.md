@@ -19,10 +19,10 @@ review. The attack surface this repository owns:
 By design, the action sends the PR's title, description and diff, changed-file
 contents, related-file contents, and the repo's conventions file to the model
 you configure via OpenRouter. With a model slug that ends in `:online`,
-OpenRouter also searches the web with part of that content. Do not run it on
-repositories whose code must not be shared with a third-party model provider.
-Review [OpenRouter's privacy policy](https://openrouter.ai/privacy) and your
-chosen provider's data retention terms.
+OpenRouter also runs a web search, so a search engine receives a query built
+from part of that content. Do not run it on repositories whose code must not be
+shared with a third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
+and your chosen provider's data retention terms.
 
 ## Untrusted input
 
@@ -39,14 +39,14 @@ suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
 cannot break out of the wrapper into instruction position — injected text
 always stays visibly inside the untrusted-content block.
 
-When the `phases` input splits a review, each call's last message holds the PR's
-title and description and, under `sequential`, the earlier calls' findings. Their
-tags carry a suffix no earlier call has seen, and every `<` in a finding is
-escaped, so a tag that one call was tricked into repeating is plain text in a
-later call.
+With `phases: sequential`, each later call reads the earlier calls' findings,
+and a malicious PR could get an earlier call to copy a tag it saw into a
+finding. That copy is plain text in the later call: the findings sit in tags
+whose suffix no earlier call has seen, and every `<` in a finding is escaped.
 
-The tags cover what the action puts in the prompt. With a model slug that ends
-in `:online`, the web search results OpenRouter adds sit outside any tag.
+The tags wrap only what the action puts in the prompt. With a model slug that
+ends in `:online`, OpenRouter adds web search results outside any tag, so text
+from a web page reaches the model unmarked.
 
 ## Reporting a vulnerability
 
