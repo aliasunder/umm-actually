@@ -249,7 +249,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags position searches whose guard drops a match at position 0", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0" or "!== -1"). Boundary: do not flag a dotfile\'s leading dot, or code that says it leaves position 0 out on purpose.',
+      'a "> 0" test on indexOf, lastIndexOf, findIndex or search, which drops a match at position 0 (write ">= 0"). Boundary: do not flag code that needs something before the match (a dotfile, items[index - 1]), or that says it skips position 0.',
     )
   })
 
@@ -261,7 +261,7 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 
   it("flags a failed read that falls back to the destructive branch", () => {
     expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
-      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that default, unless that opens access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
+      'a failed read, parse or lookup whose fallback (a catch, "??") selects the branch that deletes, overwrites, skips a check or grants access. "Not set" (ENOENT, an absent key) may take that fallback, unless it opens access. "Could not read" (EACCES, a parse error) must fail or take the other branch.',
     )
   })
 
@@ -282,13 +282,15 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 })
 
 describe("CI_WORKFLOW_CHECKS", () => {
-  it("carries the bash -e rule and the contexts an if: condition cannot read", () => {
-    const normalized = CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")
-    expect(normalized).toContain(
-      'a failing final "[ test ] && cmd" fails the step; use if/then/fi.',
+  it("names the contexts an if: condition cannot read, and the one a step can", () => {
+    expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
+      "- if: conditions reference only available contexts: never secrets, and never env in a job-level if:. A step's if: can read its own env.",
     )
-    expect(normalized).toContain(
-      "if: conditions reference only context visible at evaluation time — secrets is not, and neither is env in a job-level if:.",
+  })
+
+  it("flags a false test that ends a script or function under bash -e", () => {
+    expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
+      '- run: blocks survive bash -e — a false "[ test ] && cmd" ending a script or function fails the step; use if/then/fi.',
     )
   })
 })
@@ -318,7 +320,7 @@ describe("REPORTING_RULES", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
   })
 
-  it("never describes a removed diff line as present", () => {
+  it("tells the model never to describe a removed diff line as present or added there", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
       '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there.',
     )
@@ -328,7 +330,7 @@ describe("REPORTING_RULES", () => {
     const expectedMissingClaimRule = [
       "- Missing is a claim to check: before you report that a case has no test, that a document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
       "For a test, that is an assertion about the same case, in any provided test file, that would fail if that case broke. A test that only runs the same code does not count.",
-      "For text, that is the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
+      "For text, search the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
       'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise add a line to "analysis" that starts with the finding\'s title and names the files you searched.',
       "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact in another document that this text does not link to does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
     ].join(" ")
