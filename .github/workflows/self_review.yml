@@ -24,6 +24,10 @@ jobs:
   review:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
     if: >-
       (
         github.event_name == 'pull_request' &&
@@ -86,6 +90,8 @@ jobs:
       # existing fallbacks stay; priority_docs needs its README.md fallback,
       # because an empty value disables priority docs.
       - uses: ./
+        env:
+          LOG_LEVEL: debug
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
@@ -125,7 +131,7 @@ jobs:
           # at once — deeper reads, roughly triple the prompt tokens) |
           # sequential (the same three calls in order, each seeing the
           # earlier findings). Empty = combined
-          phases: ${{ vars.UMM_PHASES }}
+          phases: parallel
           # One shared token pool for all prompt context, spent in this
           # order: diff → priority docs (up to 10% of the budget, read
           # before changed files) → changed files → import-traced related
