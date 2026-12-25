@@ -52,6 +52,11 @@ const makeUserPromptParts = () => ({
   delimiterNonce: "abc123def456",
 })
 
+/** "line <first>" to "line <last>", each naming its own line number. */
+const makeLines = (first: number, last: number): string[] => {
+  return Array.from({ length: last - first + 1 }, (_, index) => `line ${first + index}`)
+}
+
 /** The first words of each system prompt section, in order. Sections cite each
  *  other as "above" and "below", so the order is part of the text. */
 const SYSTEM_PROMPT_SECTION_OPENINGS = [
@@ -132,6 +137,13 @@ describe("buildSystemPrompt", () => {
         "the diff (traced regressions, pre-existing bugs) are still valuable — report",
         "them with their real file and line; they are posted as standalone PR comments",
         "instead of inline.",
+        "",
+        "Line numbers in file text: file blocks and the conventions section print a line",
+        'number on every tenth line, as "L40| " before the text of line 40. When a',
+        'finding sits on a line outside the annotated diff, take "line" from this text:',
+        "find the passage and count from the nearest marker, or from the first line when",
+        "the file has fewer than ten lines. Boundary: the marker is not part of the file,",
+        "so leave it out of every quote and every suggestion.",
         "",
         'File anchoring: when you fill "file", copy the exact path="…" attribute of one',
         'file block or the conventions section, or the path in one "=== path ===" diff',
@@ -535,6 +547,100 @@ ${PRIOR_BOT_COMMENTS_RULE}
         "x".repeat(32_000),
         "",
         "[conventions truncated at ~8000 tokens]",
+        '</conventions-abc123def456 path="AGENTS.md">',
+      ].join("\n"),
+    )
+  })
+
+  it("puts the line number before every tenth line of a file, blank and indented lines included", () => {
+    const content = [
+      ...makeLines(1, 9),
+      "",
+      ...makeLines(11, 19),
+      "    indented line 20",
+      "line 21",
+      "",
+    ].join("\n")
+
+    const userPrompt = buildUserPrompt({
+      ...makeUserPromptParts(),
+      changedFiles: [{ path: "src/long.ts", content, includedAs: "full" as const }],
+    })
+
+    expect(userPrompt).toContain(
+      [
+        '<file-abc123def456 path="src/long.ts">',
+        ...makeLines(1, 9),
+        "L10| ",
+        ...makeLines(11, 19),
+        "L20|     indented line 20",
+        "line 21",
+        "",
+        '</file-abc123def456 path="src/long.ts">',
+      ].join("\n"),
+    )
+  })
+
+  it("gives no number to the empty text after a file's final newline", () => {
+    const content = `${makeLines(1, 9).join("\n")}\n`
+
+    const userPrompt = buildUserPrompt({
+      ...makeUserPromptParts(),
+      changedFiles: [{ path: "src/nine-lines.ts", content, includedAs: "full" as const }],
+    })
+
+    expect(userPrompt).toContain(
+      [
+        '<file-abc123def456 path="src/nine-lines.ts">',
+        ...makeLines(1, 9),
+        "",
+        '</file-abc123def456 path="src/nine-lines.ts">',
+      ].join("\n"),
+    )
+  })
+
+  it("numbers related files, docs and the conventions file the same way as changed files", () => {
+    const tenLines = makeLines(1, 10).join("\n")
+    const tenLinesNumbered = [...makeLines(1, 9), "L10| line 10"].join("\n")
+
+    const userPrompt = buildUserPrompt({
+      ...makeUserPromptParts(),
+      conventions: tenLines,
+      relatedFiles: [{ path: "src/caller.ts", content: tenLines, includedAs: "full" as const }],
+      relatedDocs: [{ path: "docs/api.md", content: tenLines, includedAs: "full" as const }],
+    })
+
+    expect(userPrompt).toContain(
+      `<conventions-abc123def456 path="AGENTS.md">\n${tenLinesNumbered}\n</conventions-abc123def456 path="AGENTS.md">`,
+    )
+    expect(userPrompt).toContain(
+      `<file-abc123def456 path="src/caller.ts">\n${tenLinesNumbered}\n</file-abc123def456 path="src/caller.ts">`,
+    )
+    expect(userPrompt).toContain(
+      `<file-abc123def456 path="docs/api.md">\n${tenLinesNumbered}\n</file-abc123def456 path="docs/api.md">`,
+    )
+  })
+
+  it("cuts oversized conventions before numbering them and leaves the notice unnumbered", () => {
+    // 17 tokens are 68 characters, which is 17 of these 4-character lines. That
+    // puts the notice on line 20 of the section
+    const oversizedConventions = "abc\n".repeat(30)
+
+    const userPrompt = buildUserPrompt({
+      ...makeUserPromptParts(),
+      conventions: oversizedConventions,
+      conventionsBudgetTokens: 17,
+    })
+
+    expect(userPrompt).toContain(
+      [
+        '<conventions-abc123def456 path="AGENTS.md">',
+        ...Array.from({ length: 9 }, () => "abc"),
+        "L10| abc",
+        ...Array.from({ length: 7 }, () => "abc"),
+        "",
+        "",
+        "[conventions truncated at ~17 tokens]",
         '</conventions-abc123def456 path="AGENTS.md">',
       ].join("\n"),
     )
