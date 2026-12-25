@@ -320,13 +320,13 @@ describe("REPORTING_RULES", () => {
 
   it("tells a removed diff line from a moved one", () => {
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(
-      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there. The same text on a "+" line may have moved.',
+      '- Removed lines: a diff line marked "-" is gone from that place after this change, so never describe it as present or added there.',
     )
   })
 
   it("requires a search before a missing-claim finding, and says what does not count as found", () => {
     const expectedMissingClaimRule = [
-      "- Missing is a claim to check: before you report that a test, document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
+      "- Missing is a claim to check: before you report that a case has no test, that a document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
       "For a test, that is an assertion about the same case, in any provided test file, that would fail if that case broke. A test that only runs the same code does not count.",
       "For text, that is the same section, the place it links to, or the comment on the constant it names: where the reader who needs it looks next.",
       'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise add a line to "analysis" that starts with the finding\'s title and names the files you searched.',
