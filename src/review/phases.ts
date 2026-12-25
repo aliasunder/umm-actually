@@ -320,7 +320,7 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   <finding title> — blocked: <path>: "<line>"
   and emit no finding; a recorded block is not a silent skip.
   Wrong: report that a worker reply of nextPage: 0 skips pages, when the
-  reply is parsed with z.int().positive().
+  same function parses the reply with z.int().positive().
   Right: no finding, and this "analysis" line: Reject a zero nextPage —
   blocked: src/reply.ts: "nextPage: z.int().positive()"
   Boundary: only a quoted line blocks. Code you were not shown lowers
