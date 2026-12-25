@@ -325,10 +325,12 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   reply is parsed with z.int().positive().
   Right: Reject a zero nextPage — blocked: src/reply.ts:
   "nextPage: z.int().positive()"
-  Boundary: a function with no caller in the provided files is still reached
-  through its own signature, and one caller's check does not block an input
-  the function itself accepts. Never block because the failure is rare, small
-  or cheap, or needs the worst reasonable input size.
+  Boundary: apart from unwritten code, only a quoted line blocks. Code you
+  were not shown lowers confidence and never blocks. A function with no
+  caller in the provided files is still reached through its own signature,
+  and one caller's check does not block an input the function itself accepts.
+  Never block because the failure is rare, small or cheap, or needs the worst
+  reasonable input size.
 - Same-pattern sweep: when a trigger fires on changed code, scan the rest
   of that file and the provided related files for other instances of the
   same pattern, including pre-existing ones. Boundary: sweep the specific

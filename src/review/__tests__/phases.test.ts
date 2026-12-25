@@ -275,7 +275,7 @@ describe("REPORTING_RULES", () => {
       'A scenario that needs code nobody has written ("a future caller", "a later edit") is "blocked: no entry".',
       "Wrong: report that a worker reply of nextPage: 0 skips pages, when the reply is parsed with z.int().positive().",
       'Right: Reject a zero nextPage — blocked: src/reply.ts: "nextPage: z.int().positive()"',
-      "Boundary: a function with no caller in the provided files is still reached through its own signature, and one caller's check does not block an input the function itself accepts. Never block because the failure is rare, small or cheap, or needs the worst reasonable input size.",
+      "Boundary: apart from unwritten code, only a quoted line blocks. Code you were not shown lowers confidence and never blocks. A function with no caller in the provided files is still reached through its own signature, and one caller's check does not block an input the function itself accepts. Never block because the failure is rare, small or cheap, or needs the worst reasonable input size.",
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
