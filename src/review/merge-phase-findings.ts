@@ -1,6 +1,5 @@
 import type { Finding } from "./finding.js"
-import { compareBySeverityThenConfidence } from "./finding.js"
-import { rangesOverlap } from "./select-findings.js"
+import { compareBySeverityThenConfidence, rangesOverlap } from "./finding.js"
 
 export type MergedPhaseFindings<FindingType extends Finding> = {
   findings: FindingType[]

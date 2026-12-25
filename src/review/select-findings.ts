@@ -1,28 +1,11 @@
 import type { Finding, FindingSeverity } from "./finding.js"
-import { compareBySeverityThenConfidence, SEVERITY_RANK } from "./finding.js"
+import { compareBySeverityThenConfidence, rangesOverlap, SEVERITY_RANK } from "./finding.js"
 
 export type SelectionResult<FindingType extends Finding> = {
   selected: FindingType[]
   droppedBelowThreshold: number
   droppedAsOverlapping: number
   droppedByCap: FindingType[]
-}
-
-// The model can emit an inverted range (end_line before line); order the ends
-// so an inverted range can't slip past the overlap check and post a duplicate.
-// comment-mapping independently degrades the same case to a single-line comment.
-const lineRange = (finding: Finding): { start: number; end: number } => {
-  const endLine = finding.end_line ?? finding.line
-  return {
-    start: Math.min(finding.line, endLine),
-    end: Math.max(finding.line, endLine),
-  }
-}
-
-export const rangesOverlap = (first: Finding, second: Finding): boolean => {
-  const firstRange = lineRange(first)
-  const secondRange = lineRange(second)
-  return firstRange.start <= secondRange.end && secondRange.start <= firstRange.end
 }
 
 const isDuplicate = (candidate: Finding, kept: Finding): boolean => {
@@ -58,7 +41,7 @@ export const selectFindings = <FindingType extends Finding>({
   // so the kept finding in any duplicate pair is always the more severe one,
   // or the more confident one at equal severity (ties broken deterministically
   // by file, then line), and the result needs no second sort.
-  const sorted = [...aboveThreshold].sort((first, second) => {
+  const sorted = aboveThreshold.toSorted((first, second) => {
     const rankDifference = compareBySeverityThenConfidence(first, second)
 
     if (rankDifference !== 0) return rankDifference
