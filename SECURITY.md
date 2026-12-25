@@ -42,6 +42,9 @@ title and description and, under `sequential`, the earlier calls' findings. Thei
 tags carry a suffix no earlier call has seen, so a closing tag that one call was
 tricked into repeating cannot break out in a later call.
 
+The tags cover what the action puts in the prompt. With a model slug that ends
+in `:online`, OpenRouter adds web search results of its own, outside any tag.
+
 ## Reporting a vulnerability
 
 Please report security issues through
