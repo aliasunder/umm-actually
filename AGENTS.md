@@ -501,7 +501,8 @@ element is here because its absence measurably cost findings in live runs:
   assertion in the test file of the module that holds it, `phases.test.ts` or
   `prompt.test.ts` in `src/review/__tests__/` (test-owned strings), so
   accidental removal fails the suite. In `phases.test.ts` that is a targeted,
-  whitespace-normalized fragment.
+  whitespace-normalized fragment; the rule for earlier findings is asserted
+  whole in `prompt.test.ts`.
 - **Validate live with a planted finding.** Before trusting a new check,
   plant a violation it should catch on a PR (the Self Review workflow,
   `.github/workflows/self_review.yml`, reviews each PR with the action built
