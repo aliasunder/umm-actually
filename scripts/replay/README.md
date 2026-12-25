@@ -13,7 +13,9 @@ models, so it costs what the same number of reviews costs.
 | Configurations (`--configurations`) | An array of `{ "name", "inputs" }`. Inputs use the names in `src/config.ts`, with numbers as strings (`"contextBudgetTokens": "200000"`). `model` and `phases` are required. Claims refer to the name, so give each prompt version its own |
 
 [`replay-files.ts`](./replay-files.ts) defines every field. Keep the files and
-the results outside the repository, because they quote pull requests.
+the results outside the repository, because they quote pull requests. The Replay
+workflow reads the cases from the `REPLAY_CASES` secret, which holds the output
+of `xz --stdout cases.json | base64`.
 
 ## Running a replay
 
@@ -31,7 +33,8 @@ finish, and a call that timed out reports no cost.
   the "before" side. Results passed with `--results` come before new runs.
 - **To repeat a configuration,** list it twice under the same name.
 - **To run it with the repository's key,** start the Replay workflow on the
-  branch and download its `replay-results` artifact.
+  branch and download its `replay-results` artifact. The workflow has no claims,
+  so compare its run folders on your machine.
 
 To compare a prompt change, replay the same inputs on both versions:
 
@@ -54,7 +57,10 @@ lists what each run found, by phase, severity and case. The run folder has one
 JSON file per case with each finding's full text.
 
 - **Judge the unjudged findings first,** on both sides, against the code at the
-  reviewed commit, and add each one to the claims file. Then compare again.
+  reviewed commit. Then compare again.
+  - A known claim in new words: add its text to that claim's `otherWordings`.
+  - A new finding: add it as a claim, `foundIn` the configurations that reported
+    it (`before`, not `before-run-1`).
 - **Read the matches too** before a decision rests on them. Shared words can
   mislead, and a match marked "ambiguous" had a second candidate with another
   label.
