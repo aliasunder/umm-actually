@@ -22,6 +22,7 @@ export type RetentionReport = {
   removed: string[]
   kept: string[]
   freedBytes: number
+  oldestKeptAgeInDays: number
 }
 
 const isSnapshotName = (fileName: string): boolean => {
@@ -51,6 +52,11 @@ export const listSnapshots = async (folder: string): Promise<Snapshot[]> => {
   return snapshots.toSorted(
     (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
   )
+}
+
+const getAgeInDays = (snapshot: Snapshot, now: Date): number => {
+  const ageInMilliseconds = now.getTime() - snapshot.createdAt.getTime()
+  return Math.floor(ageInMilliseconds / MILLISECONDS_PER_DAY)
 }
 
 export const formatSize = (sizeInBytes: number): string => {
@@ -97,6 +103,7 @@ export const applyRetention = async ({
   const snapshots = await listSnapshots(folder)
   const expired = snapshots.filter((snapshot) => snapshot.createdAt.getTime() < cutoffTime)
   const kept = snapshots.filter((snapshot) => snapshot.createdAt.getTime() >= cutoffTime)
+  const oldestKept = kept.at(-1)
 
   await removeSnapshots(expired)
 
@@ -104,5 +111,6 @@ export const applyRetention = async ({
     removed: expired.map((snapshot) => snapshot.name),
     kept: kept.map((snapshot) => snapshot.name),
     freedBytes: sumSizes(expired),
+    oldestKeptAgeInDays: oldestKept ? getAgeInDays(oldestKept, now) : 0,
   }
 }
