@@ -205,8 +205,10 @@ jobs:
           git tag -f "$RELEASE_TAG"
           git push origin "$RELEASE_TAG" --force
 
+      # A resumed release runs this too: the run that pinned the tag may have
+      # stopped before it moved the major tag. Pushing an unmoved tag is a no-op.
       - name: Force-move floating major tag
-        if: needs.gate.outputs.already-pinned == 'false'
+        if: needs.gate.outputs.release-exists == 'false'
         run: |
           MAJOR="${RELEASE_TAG%%.*}"
           git tag -f "$MAJOR"

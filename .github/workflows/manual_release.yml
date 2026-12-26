@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 # Serializes double-dispatches. Deliberately NOT the release.yml "release"
-# group: release.yml cancels in-progress runs in its group, and this run is
-# still finishing when the tag push triggers it.
+# group: this run is still finishing when its tag push triggers release.yml,
+# which would then wait for it.
 concurrency:
   group: manual-release
   cancel-in-progress: false
