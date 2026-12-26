@@ -57,19 +57,16 @@ can find more or less at another time.
 
 ## A short replay
 
-A few cases run several times cost less than the whole set, and can still show a
-large loss.
+Running a few cases costs less than running the whole set as many times, and can
+still show a large loss.
 
 1. Choose cases in which earlier runs found many known valid claims. The other
    cases cost as much and show little.
 2. Decide how many runs each side gets before you start, at least three. With one
    run of five cases, no result can count as a change.
-3. Read the report's counts before its verdict. A case that one run did not finish
-   is left out of all of them, and a run without a partner on the other side is
-   not compared.
 
-A short replay can't show a small loss, or one in a kind of pull request that the
-chosen cases don't cover.
+A short replay says nothing about kinds of pull request that the chosen cases
+don't cover.
 
 ## Reading the comparison
 
@@ -78,6 +75,9 @@ The `--out` folder holds one folder per run, named
 `comparison.md`. That file has a table of the runs, a verdict under "Changes"
 when claims were passed, and what each run found by phase, severity and case.
 
+- **Read the counts before the verdict.** Claims, findings and times leave out a
+  case that any run did not finish. The verdict also leaves out a run that has no
+  partner on the other side.
 - **Judge the unjudged findings first,** on both sides, against the code at the
   reviewed commit. Record each, then compare the run folders again.
   - If it repeats a known claim, add its title and description to that claim's
