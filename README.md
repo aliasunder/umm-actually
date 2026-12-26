@@ -260,8 +260,8 @@ These stay the same until v2:
 - **Outputs:** names, and when each is empty
 - **Setup:** the trigger events and the token's permissions
 - **The check run:** its name, `umm-actually`, and what passes or fails it
-- **The review type:** a comment, never an approval or a request for changes
-- **Earlier findings:** the duplicate check recognizes comments from older releases
+- **The review type:** comments only, never an approval or change request
+- **Earlier findings:** the duplicate check recognizes older releases' comments
 
 These can change only in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
 
