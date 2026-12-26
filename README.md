@@ -256,10 +256,10 @@ A release's commit is linked on its [release page](https://github.com/aliasunder
 
 These stay the same until v2:
 
-- **Inputs:** names, accepted values, and what an empty one does, except for the defaults below
+- **Inputs:** names, accepted values, and what an empty one does, except the defaults below
 - **Outputs:** names, and when each is empty
-- **Setup:** the events that start a review, and the token's permissions
-- **The check run:** its name, `umm-actually`, and which outcomes pass or fail it
+- **Setup:** the trigger events and the token's permissions
+- **The check run:** its name, `umm-actually`, and what passes or fails it
 - **The review type:** a comment, never an approval or a request for changes
 - **Earlier findings:** the duplicate check recognizes comments from older releases
 
