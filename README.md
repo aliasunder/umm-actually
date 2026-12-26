@@ -139,7 +139,7 @@ To tell the next review what you decided about a finding, reply on its thread be
 | **Deferred** — "Deferring this to a follow-up change"                  | Reported only on lines the PR adds                                                                    |
 | No reply, or any other reply                                           | Reported                                                                                              |
 
-- **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
+- **Whose replies count:** people who can write to the repository. Only the account is checked, so a reply that a coding agent posts through such a person's account counts as theirs, even when the agent signs it. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
 - **A quiet review doesn't confirm a fix:** the model is told to report a finding again when the code still has a defect you called fixed, or contradicts your reason for rejecting it. The duplicate check ([How it works](#how-it-works), step 7) usually drops that report, because it sits where the first one did.

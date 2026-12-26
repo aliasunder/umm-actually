@@ -59,10 +59,10 @@ from a web page reaches the model unmarked.
 
 A reply to one of the bot's findings can make the next review leave a finding
 out. Only replies from people who can write to the repository reach the model,
-and any one of them can do this, on their own PR too. Every `<` in an earlier
-finding or a reply is escaped, so PR text quoted there can't pass for a reply.
-Resolving a thread, which a PR's author can do, settles no more than leaving it
-unanswered.
+and any one of them can do this, on their own PR too. So can an agent that posts
+through such a person's account. Every `<` in an earlier finding or a reply is
+escaped, so PR text quoted there can't pass for a reply. Resolving a thread,
+which a PR's author can do, settles no more than leaving it unanswered.
 
 ## Reporting a vulnerability
 
