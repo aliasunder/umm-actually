@@ -185,6 +185,22 @@ const readJsonFile = <Schema extends z.ZodType>(path: string, schema: Schema): z
 
 export const readCaseFile = (path: string): CaseFile => readJsonFile(path, caseFileSchema)
 
+/** The case file with only the cases a comma-separated list names. A blank list
+ *  keeps them all, because the Replay workflow passes one by default. */
+export const selectCases = (caseFile: CaseFile, caseIdList: string): CaseFile => {
+  if (!caseIdList.trim()) return caseFile
+
+  const caseIds = caseIdList.split(",").map((caseId) => caseId.trim())
+  const knownIds = caseFile.cases.map(({ id }) => id)
+  const unknownIds = caseIds.filter((caseId) => !knownIds.includes(caseId))
+
+  if (unknownIds.length > 0) {
+    const quotedIds = unknownIds.map((caseId) => `"${caseId}"`).join(", ")
+    throw new Error(`no case named ${quotedIds}; the case file holds ${knownIds.join(", ")}`)
+  }
+  return { ...caseFile, cases: caseFile.cases.filter(({ id }) => caseIds.includes(id)) }
+}
+
 export const readClaims = (path: string): Claim[] => readJsonFile(path, claimFileSchema).claims
 
 export const readConfigurations = (path: string): Configuration[] => {

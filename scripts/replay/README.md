@@ -34,11 +34,16 @@ configuration and a call that timed out records no cost.
   the "before" side. Run folders passed with `--results` count ahead of the
   list, in the order given.
 - **To repeat a configuration,** list it twice under the same name.
+- **To replay some of the cases,** pass their ids in `--case-ids case-02,case-05`
+  or in the workflow's `case_ids` input. [A short replay](#a-short-replay) says
+  which cases to choose.
 - **To run it with the repository's key,** start the Replay workflow on the
   branch and download its `replay-results` artifact. The workflow has no claims,
   so compare its run folders on your machine.
 
-To compare a prompt change, replay the same inputs on both versions:
+To compare a prompt change, replay the same inputs on both versions. Run the two
+replays at the same time, each in its own checkout or workflow run, because the
+same prompts find more at some times than at others.
 
 1. On `main`, run the replay with a configuration named `before` and
    `--out ~/umm-replay/main`.
@@ -51,6 +56,22 @@ To compare a prompt change, replay the same inputs on both versions:
      --results ~/umm-replay/main/before-run-1 --results ~/umm-replay/branch/after-run-1
    ```
 
+## A short replay
+
+Three runs of a few cases cost less than three runs of the whole set, and can
+still show a large loss of valid claims.
+
+1. Choose cases in which earlier runs found many known valid claims. The "Cases"
+   section of an earlier `comparison.md` shows them. A case with few has little to
+   lose and costs as much.
+2. Decide how many runs each side gets before you start, at least three, and list
+   each configuration that many times. With one run on each side, five cases can
+   never count as a change, because the verdict needs at least six reviews that
+   moved.
+
+A short replay says nothing about kinds of pull request that the chosen cases
+don't cover.
+
 ## Reading the comparison
 
 The `--out` folder holds one folder per run, named
@@ -58,7 +79,12 @@ The `--out` folder holds one folder per run, named
 `comparison.md`. That file has a table of the runs, a verdict under "Changes"
 when claims were passed, and what each run found by phase, severity and case.
 
-- **Judge the unjudged findings first,** on both sides, against the code at the
+- **Read the table of the runs before the verdict.** Claims, findings and times
+  cover only the cases every run reviewed in full. The line above the table gives
+  their number, and "Left out" lists the rest. The verdict also leaves out a run
+  that has no partner on the other side, so check that both sides have the same
+  number of runs.
+- **Then judge the unjudged findings,** on both sides, against the code at the
   reviewed commit. Record each, then compare the run folders again.
   - If it repeats a known claim, add its title and description to that claim's
     `otherWordings`.
