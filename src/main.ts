@@ -70,6 +70,8 @@ process.on("SIGTERM", exitOnCancellationSignal)
  * - The runner fills in the action.yml default for an omitted input. For an
  *   explicitly empty one, parseConfig applies the same default, except for
  *   priority_docs, where empty disables priority docs.
+ * - The default of fallback_model depends on the model, so action.yml leaves it
+ *   empty and parseConfig chooses it.
  */
 const collectRawInputs = (): RawInputs => ({
   githubToken: core.getInput(ACTION_INPUT_NAMES.githubToken, { required: true }),

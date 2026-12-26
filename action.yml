@@ -13,15 +13,15 @@ inputs:
     description: OpenRouter API key. A value with a space or line break inside is refused
     required: true
   model:
-    description: OpenRouter model slug exactly as listed on openrouter.ai/models
+    description: OpenRouter model slug exactly as listed on openrouter.ai/models, optionally followed by a routing suffix such as `:online` (web search)
     required: false
-    default: anthropic/claude-sonnet-4.6
+    default: z-ai/glm-5.3-flash
   fallback_model:
-    description: Model tried after the primary model's attempts fail (up to two per model). A timed-out primary attempt moves to this model immediately, without retrying the primary. Auth and credit errors (HTTP 401/402/403) stop the review without trying it. Empty = no fallback
+    description: Model tried after the primary model's attempts fail (up to two per model). A timed-out primary attempt moves to this model immediately, without retrying the primary. Auth and credit errors (HTTP 401/402/403) stop the review without trying it. `none` = no fallback. Empty = `deepseek/deepseek-v4.1-flash-1214` when `model` is the default one (also with a routing suffix such as `:online`), otherwise no fallback
     required: false
     default: ""
   request_timeout_seconds:
-    description: "Deadline for one model request, in seconds, capped by the time left in `review_timeout_seconds`. When it elapses, the attempt is recorded as `timeout` and the review moves to `fallback_model` if one is set; a timeout on the last model (the primary, when no fallback is set) may be retried once. The HTTP call is aborted best-effort: a request the provider keeps serving is still billed, and its cost-summary row shows `n/a`. Empty = 900"
+    description: "Deadline for one model request, in seconds, capped by the time left in `review_timeout_seconds`. When it elapses, the attempt is recorded as `timeout` and the review moves to the fallback model if there is one; a timeout on the last model (the primary, when there is no fallback) may be retried once. The HTTP call is aborted best-effort: a request the provider keeps serving is still billed, and its cost-summary row shows `n/a`. Empty = 900"
     required: false
     default: "900"
   review_timeout_seconds:

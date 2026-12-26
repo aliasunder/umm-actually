@@ -3,6 +3,7 @@ import type { OpenResponsesResult, PostModelCallPayload } from "@openrouter/agen
 import { DateTime } from "luxon"
 import type { Logger } from "../logger.js"
 import { filterNonFindings } from "../review/filter-non-findings.js"
+import { matchesDefaultFallbackModel, matchesDefaultModel } from "./default-models.js"
 import {
   reviewResponseJsonSchema,
   reviewResponseSchema,
@@ -21,7 +22,7 @@ export type AttemptOutcome =
 
 export type ModelAttempt = {
   /** The model this attempt requested from the model ladder, which tries the
-   *  primary model and then the fallback when one is set. OpenRouter's routed
+   *  primary model and then the fallback, if there is one. OpenRouter's routed
    *  model is reported only for the accepted attempt, as
    *  StructuredReviewResult.modelUsed. */
   model: string
@@ -55,6 +56,9 @@ export type ReviewRequest = {
   instructions: string
   input: string | { role: "user"; content: string }[]
   maxOutputTokens: number
+  /** Sent for the two default models only. It limits OpenRouter to their
+   *  providers that do not collect user data */
+  provider?: { dataCollection: "deny" }
   /** OpenRouter keeps the requests of one session at one provider, so they can
    *  read the text they share from that provider's cache. Without a session id,
    *  it recognizes a repeated prompt and keeps that at one provider too. */
@@ -337,6 +341,15 @@ const parseJsonOrNull = (text: string): { parsed: unknown } | null => {
   }
 }
 
+/** OpenRouter lets some providers of the two default models train on prompts,
+ *  and a user who set no model may not know that. Any other model keeps every
+ *  provider, because a request fails when none of the model's providers
+ *  qualifies. Only the slug counts, so a user who names a default model gets
+ *  the same limit. */
+const needsProvidersWithoutDataCollection = (model: string): boolean => {
+  return matchesDefaultModel(model) || matchesDefaultFallbackModel(model)
+}
+
 const buildReviewRequest = ({
   systemPrompt,
   userPrompt,
@@ -361,6 +374,7 @@ const buildReviewRequest = ({
       ]
     : userPrompt,
   maxOutputTokens,
+  ...(needsProvidersWithoutDataCollection(model) ? { provider: { dataCollection: "deny" } } : {}),
   ...(sessionId ? { sessionId } : {}),
   text: {
     format: {
