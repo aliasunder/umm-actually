@@ -56,9 +56,9 @@ const getCallerSource = (): string => {
   return `${file}:${frame.getLineNumber()}`
 }
 
-/** GitHub's runner still obeys the old `##[command]` form anywhere in a line, so
- *  a file name a PR chose could run one from a log entry. The escape is valid
- *  JSON, and a parsed line reads the same. */
+/** GitHub's runner obeys the old `##[command]` form anywhere in a log entry, so a
+ *  file name a PR chose could run one. The escape is valid JSON, and a parsed
+ *  line reads the same. */
 const escapeRunnerCommands = (line: string): string => line.replaceAll("##[", "##\\u005b")
 
 /** The logger must never crash the caller — JSON.stringify throws on
