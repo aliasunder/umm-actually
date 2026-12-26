@@ -18,11 +18,25 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 
 ## Setup
 
-umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key.
+umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot identity rather than a personal account. To start without one, see [Using GITHUB_TOKEN](#using-github_token).
 
-For the best experience, use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps) installation token so reviews are attributed to a bot identity rather than a personal account.
+1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys).
+2. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository. Clear **Active** under **Webhook**, and grant these repository permissions:
+   - **Contents:** Read-only
+   - **Pull requests:** Read and write
+   - **Checks:** Read and write (optional). This puts the review in the PR checks list as its own check run, with the App's avatar. Without it, everything else works the same.
+3. On the App's settings page, generate a private key, then install the App on the repository.
+4. In the repository, open **Settings → Secrets and variables → Actions** and add three secrets:
 
-Granting the App **Checks: Read & write** additionally puts the review in the PR checks list as a branded check run (the App's avatar instead of the generic Actions logo). The permission is optional — without `checks: write` on the token, the review runs unbranded and everything else works the same. The usage example below requests no permission narrowing on the token step, so the token picks up the Checks scope automatically once the App grants it; a workflow that does narrow permissions must list `checks: write` explicitly (and only once the App has the grant — requesting an ungranted permission fails the token step).
+   | Secret            | Value                                     |
+   | ----------------- | ----------------------------------------- |
+   | `OPENROUTER_KEY`  | The OpenRouter API key                    |
+   | `UMM_CLIENT_ID`   | The App's client ID                       |
+   | `UMM_PRIVATE_KEY` | The full contents of the private key file |
+
+5. Add the workflow below to the default branch, for example as `.github/workflows/review.yml`.
+
+The workflow's token gets every permission the App has. If you narrow it with `permission-*` inputs on the token step, list `permission-checks: write` too, and only once the App has that permission: requesting one it lacks fails the step.
 
 ## Usage
 
@@ -37,27 +51,49 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  pull-requests: read
 
 jobs:
   review:
     runs-on: ubuntu-latest
     if: >-
-      github.event_name == 'pull_request' ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'
+      ) ||
       (
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
-        contains(github.event.comment.body, '@umm review')
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+        startsWith(github.event.comment.body, '@umm review')
       )
+    # Keep this on the job. On the workflow, every PR comment would cancel a
+    # running review, even a comment that the condition above skips
+    concurrency:
+      group: review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     steps:
+      # A comment event does not name the PR's commit. For a PR from a fork this
+      # finds none, so the fork's code stays out of a job that holds secrets
+      - name: Find the commit to review
+        id: pr-head
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            --jq 'select(.head.repo.full_name == .base.repo.full_name) | .head.sha')
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Empty for a fork's PR, which checks out the default branch
+          ref: ${{ github.event.pull_request.head.sha || steps.pr-head.outputs.sha }}
 
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
         with:
           client-id: ${{ secrets.UMM_CLIENT_ID }}
@@ -69,7 +105,20 @@ jobs:
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
 ```
 
-The `@umm review` comment trigger lets you re-request a review on any PR by commenting. The `issue_comment` event fires for PR comments — the `if` condition filters to PRs only.
+- **What starts a review:** opening, reopening, pushing to or marking ready a PR from one of the repository's own branches. A comment that begins with `@umm review` starts one on any PR.
+- **Who can start one by comment:** the repository's owner, members of the organization that owns it, and collaborators. GitHub may not recognize a member whose membership is private. If a member's comment is skipped, they can make their membership public.
+- **PRs from forks and from Dependabot:** only a comment starts a review, because GitHub withholds the repository's Actions secrets from their other runs. On a fork's PR, the model sees the diff beside the default branch's files, not the fork's.
+- **Changes to the workflow:** comments run the default branch's copy, so a change applies to them once it is merged.
+
+### Using GITHUB_TOKEN
+
+To run without a GitHub App, change the workflow as follows. Only the `OPENROUTER_KEY` secret is needed.
+
+1. Under `permissions`, set `pull-requests: write`.
+2. Remove the `actions/create-github-app-token` step.
+3. Set `github_token: ${{ github.token }}`.
+
+Reviews then post as `github-actions[bot]`, without a check run of their own. If other workflows comment on PRs as `github-actions[bot]`, umm-actually reads those comments as its own earlier findings.
 
 ## Inputs
 
