@@ -65,7 +65,7 @@ describe("selectCases", () => {
   it.each([
     { label: "an empty list", caseIdList: "" },
     { label: "a list of spaces", caseIdList: "  " },
-  ])("keeps every case given $label, which the workflow passes by default", ({ caseIdList }) => {
+  ])("keeps every case given $label", ({ caseIdList }) => {
     expect(selectCases(caseFile, caseIdList)).toEqual(caseFile)
   })
 
