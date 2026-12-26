@@ -560,35 +560,6 @@ const makeOrchestrateDeps = (
 }
 
 describe("orchestrate", () => {
-  describe("startup validation", () => {
-    it("throws on invalid severity threshold before any network call", async () => {
-      const stubs = makeOrchestrateDeps({
-        config: { severityThreshold: "invalid" },
-      })
-      const logger = createTestLogger()
-
-      await expect(orchestrate(stubs.deps, logger)).rejects.toThrow(
-        new Error('unknown severity_threshold "invalid" — valid: critical | high | medium | low'),
-      )
-      expect(stubs.fetchDiffCalls).toHaveLength(0)
-      expect(stubs.generateFindingsCalls).toHaveLength(0)
-      expect(stubs.submitReviewCalls).toHaveLength(0)
-    })
-
-    it("throws on invalid phases input before any network call", async () => {
-      const stubs = makeOrchestrateDeps({
-        config: { phases: "invalid" },
-      })
-      const logger = createTestLogger()
-
-      await expect(orchestrate(stubs.deps, logger)).rejects.toThrow(
-        new Error('unknown phases value "invalid" — valid: combined | parallel | sequential'),
-      )
-      expect(stubs.fetchDiffCalls).toHaveLength(0)
-      expect(stubs.generateFindingsCalls).toHaveLength(0)
-    })
-  })
-
   describe("event resolution", () => {
     it("returns skipped result for non-PR events without calling any stubs", async () => {
       const stubs = makeOrchestrateDeps({
@@ -4700,18 +4671,6 @@ index 3333333..4444444 100644
 
       expect(stubs.createCheckRunCalls).toEqual([])
       expect(stubs.updateCheckRunCalls).toEqual([])
-    })
-
-    it("creates no check run when input validation fails", async () => {
-      const stubs = makeOrchestrateDeps({
-        config: { severityThreshold: "invalid" },
-      })
-      const logger = createTestLogger()
-
-      await expect(orchestrate(stubs.deps, logger)).rejects.toThrow(
-        new Error('unknown severity_threshold "invalid" — valid: critical | high | medium | low'),
-      )
-      expect(stubs.createCheckRunCalls).toEqual([])
     })
 
     it("completes failure and rethrows when the pipeline errors", async () => {

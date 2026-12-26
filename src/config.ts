@@ -1,4 +1,6 @@
 import { hasExcessiveWildcards } from "./diff/exclusion.js"
+import { FINDING_SEVERITIES } from "./review/finding.js"
+import { PHASE_MODES } from "./review/phases.js"
 import { normalizeWorkspacePath } from "./review/workspace-path.js"
 import { z } from "zod"
 
@@ -29,6 +31,20 @@ const positiveIntegerOrDefault = (defaultValue: number) => {
   return z.string().transform((value, ctx) => {
     return value ? parsePositiveInteger(value, ctx) : defaultValue
   })
+}
+
+const oneOfOrDefault = <Option extends string>(
+  options: ReadonlyArray<Option>,
+  defaultOption: NoInfer<Option>,
+) => {
+  return z
+    .string()
+    .transform((value) => value || defaultOption)
+    .pipe(
+      z.enum(options, {
+        error: ({ input }) => `"${String(input)}" is not one of ${options.join(" | ")}`,
+      }),
+    )
 }
 
 /** Ceiling that keeps seconds × 1000 within the 2^31−1 ms timer cap.
@@ -130,22 +146,26 @@ const diffExcludePathsInput = z.string().transform((value, ctx) => {
 })
 
 const configSchema = z.object({
-  githubToken: z.string().min(1, "github_token is required"),
-  openrouterApiKey: z.string().min(1, "openrouter_api_key is required"),
+  githubToken: z.string().min(1, "a value is required"),
+  // Whitespace inside means a mis-pasted key. The message leaves the value out,
+  // because it is a secret. An empty key passes the pattern and fails min(1)
+  openrouterApiKey: z
+    .string()
+    .min(1, "a value is required")
+    .regex(/^\S*$/, "must not contain spaces or line breaks"),
   model: z.string().transform((value) => value || "anthropic/claude-sonnet-4.6"),
   // Empty means no fallback model
   fallbackModel: z.string().transform((value) => value || null),
   requestTimeoutSeconds: timerSafeSeconds(900),
   reviewTimeoutSeconds: timerSafeSeconds(1500),
   maxFindings: optionalPositiveInteger,
-  // Checked for shape only; review/finding.ts resolveSeverityThreshold
-  // validates the value at startup
-  severityThreshold: z.string().transform((value) => value || "low"),
-  conventionsFile: z.string().transform((value) => value || "AGENTS.md"),
+  severityThreshold: oneOfOrDefault(FINDING_SEVERITIES, "low"),
+  // "/" and "." name no file. They stay in, and the workspace reader refuses them
+  conventionsFile: z.string().transform((value) => {
+    return value ? normalizeWorkspacePath(value) : "AGENTS.md"
+  }),
   conventionsBudgetTokens: positiveIntegerOrDefault(8_000),
-  // Checked for shape only; review/phases.ts resolveStages validates the
-  // value at startup
-  phases: z.string().transform((value) => value || "combined"),
+  phases: oneOfOrDefault(PHASE_MODES, "combined"),
   contextBudgetTokens: positiveIntegerOrDefault(300_000),
   traceRelatedFiles: z.boolean().default(true),
   // The scans are bounded because missing a related file on a pathological
@@ -177,6 +197,34 @@ const configSchema = z.object({
 
 export type ActionConfig = z.infer<typeof configSchema>
 
+/** The name a workflow gives each config key in its `with:` block. main.ts
+ *  reads the inputs by these names and parseConfig reports errors under them. */
+export const ACTION_INPUT_NAMES: Readonly<Record<keyof ActionConfig, string>> = {
+  githubToken: "github_token",
+  openrouterApiKey: "openrouter_api_key",
+  model: "model",
+  fallbackModel: "fallback_model",
+  requestTimeoutSeconds: "request_timeout_seconds",
+  reviewTimeoutSeconds: "review_timeout_seconds",
+  maxFindings: "max_findings",
+  severityThreshold: "severity_threshold",
+  conventionsFile: "conventions_file",
+  conventionsBudgetTokens: "conventions_budget_tokens",
+  phases: "phases",
+  contextBudgetTokens: "context_budget_tokens",
+  traceRelatedFiles: "trace_related_files",
+  maxScanFiles: "max_scan_files",
+  maxScanBytes: "max_scan_bytes",
+  maxRelatedFiles: "max_related_files",
+  maxRelatedDocs: "max_related_docs",
+  priorityDocs: "priority_docs",
+  excludePaths: "exclude_paths",
+  diffExcludePaths: "diff_exclude_paths",
+  respectLinguistGenerated: "respect_linguist_generated",
+  costSummary: "cost_summary",
+  prNumberOverride: "pr_number",
+}
+
 /**
  * Raw action inputs as collected in main.ts: strings from @actions/core
  * getInput, except booleans, which arrive pre-parsed via getBooleanInput
@@ -195,13 +243,23 @@ export type RawInputs = Omit<
   respectLinguistGenerated: boolean | undefined
 }
 
+const isConfigKey = (key: PropertyKey | undefined): key is keyof ActionConfig => {
+  return key !== undefined && Object.hasOwn(ACTION_INPUT_NAMES, key)
+}
+
+const describeInputIssue = ({ path, message }: z.core.$ZodIssue): string => {
+  const configKey = path[0]
+
+  // Every check belongs to one config key, but Zod's type allows an issue without a path
+  return isConfigKey(configKey) ? `${ACTION_INPUT_NAMES[configKey]}: ${message}` : message
+}
+
 export const parseConfig = (rawInputs: RawInputs): ActionConfig => {
   const result = configSchema.safeParse(rawInputs)
 
   if (!result.success) {
-    const issueSummaries = result.error.issues.map(
-      (issue) => `${issue.path.join(".")}: ${issue.message}`,
-    )
+    const issueSummaries = result.error.issues.map(describeInputIssue)
+
     throw new Error(`invalid action inputs — ${issueSummaries.join("; ")}`)
   }
   return result.data

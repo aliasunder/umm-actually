@@ -40,6 +40,10 @@ export type ReviewPhase = {
   pass: ReviewPass | null
 }
 
+/** Each mode names a layout in the table above, not a phase. */
+export const PHASE_MODES = ["combined", "parallel", "sequential"] as const
+export type PhaseMode = (typeof PHASE_MODES)[number]
+
 /** Never empty, so every stage has a first phase to start. */
 export type ReviewStage = [ReviewPhase, ...ReviewPhase[]]
 
@@ -439,18 +443,13 @@ export const SUBTLE_BUGS_PHASE: ReviewPhase = {
   pass: [{ subject: "subtle bug patterns", name: "DIMENSION 4", checklist: DIMENSION_SUBTLE_BUGS }],
 }
 
-/**
- * Validates the phases action input against the modes this module owns —
- * config validates shape only (same split as resolveSeverityThreshold).
- * Called at startup so a bad value crashes before any OpenRouter call.
- */
-export const resolveStages = (phasesInput: string): ReviewStage[] => {
-  if (phasesInput === "combined") return [[COMBINED_PHASE]]
-  if (phasesInput === "parallel") {
-    return [[CORRECTNESS_SECURITY_PHASE, CONVENTIONS_TESTS_PHASE, SUBTLE_BUGS_PHASE]]
+export const resolveStages = (mode: PhaseMode): ReviewStage[] => {
+  switch (mode) {
+    case "combined":
+      return [[COMBINED_PHASE]]
+    case "parallel":
+      return [[CORRECTNESS_SECURITY_PHASE, CONVENTIONS_TESTS_PHASE, SUBTLE_BUGS_PHASE]]
+    case "sequential":
+      return [[CORRECTNESS_SECURITY_PHASE], [CONVENTIONS_TESTS_PHASE], [SUBTLE_BUGS_PHASE]]
   }
-  if (phasesInput === "sequential") {
-    return [[CORRECTNESS_SECURITY_PHASE], [CONVENTIONS_TESTS_PHASE], [SUBTLE_BUGS_PHASE]]
-  }
-  throw new Error(`unknown phases value "${phasesInput}" — valid: combined | parallel | sequential`)
 }
