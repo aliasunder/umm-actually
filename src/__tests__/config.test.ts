@@ -12,7 +12,7 @@ import {
 
 const actionManifestSchema = z.object({
   inputs: z.record(z.string(), z.object({ default: z.string().optional() })),
-  outputs: z.record(z.string(), z.object({ description: z.string() })),
+  outputs: z.record(z.string(), z.unknown()),
 })
 
 const readActionManifest = (): z.infer<typeof actionManifestSchema> => {
