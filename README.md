@@ -21,24 +21,17 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot of your own, with its own name and avatar. To start without one, see [Using GITHUB_TOKEN](#using-github_token), where reviews post as `github-actions[bot]`.
 
 1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys).
-2. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository. Clear **Active** under **Webhook**, and grant these repository permissions:
+2. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository, and clear **Active** under **Webhook**.
+3. Give the App these repository permissions:
    - **Contents:** Read-only
    - **Pull requests:** Read and write
-   - **Checks:** Read and write (optional). This puts the review in the PR checks list as its own check run, with the App's avatar. Without it, everything else works the same.
+   - **Checks:** Read and write (optional), for a check run of its own with the App's avatar
+4. On the App's settings page, copy the client ID and generate a private key, which downloads as a `.pem` file.
+5. Install the App on the repository.
+6. Under the repository's **Settings → Secrets and variables → Actions**, save the OpenRouter key as `OPENROUTER_KEY`, the client ID as `UMM_CLIENT_ID` and the contents of the `.pem` file as `UMM_PRIVATE_KEY`.
+7. Add the workflow below to the default branch, for example as `.github/workflows/review.yml`.
 
-   For an organization's repository, an organization owner or someone allowed to manage its Apps has to do this step and the next one.
-
-3. On the App's settings page, copy the client ID and generate a private key. The key downloads as a `.pem` file.
-4. Install the App on the repository.
-5. In the repository, open **Settings → Secrets and variables → Actions** and add three secrets:
-
-   | Secret            | Value                                |
-   | ----------------- | ------------------------------------ |
-   | `OPENROUTER_KEY`  | The OpenRouter API key               |
-   | `UMM_CLIENT_ID`   | The App's client ID                  |
-   | `UMM_PRIVATE_KEY` | The full contents of the `.pem` file |
-
-6. Add the workflow below to the default branch, for example as `.github/workflows/review.yml`.
+In an organization, steps 2 to 4 need an organization owner or someone allowed to manage its Apps.
 
 ## Usage
 
@@ -116,7 +109,7 @@ jobs:
 
 ### Using GITHUB_TOKEN
 
-To run without a GitHub App, follow steps 1, 5 and 6 of [Setup](#setup) with `OPENROUTER_KEY` as the only secret, and change the workflow as follows:
+To run without a GitHub App, follow steps 1, 6 and 7 of [Setup](#setup) with `OPENROUTER_KEY` as the only secret, and change the workflow as follows:
 
 1. Under `permissions`, set `pull-requests: write`.
 2. Remove the `actions/create-github-app-token` step.
