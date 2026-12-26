@@ -56,7 +56,7 @@ const rawInputsFrom = (valueOf: (inputName: string) => string): RawInputs => {
 const makeRawInputs = (overrides: Partial<RawInputs> = {}): RawInputs => ({
   githubToken: "ghs_testtoken",
   openrouterApiKey: "sk-or-testkey",
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-sonnet-4.6",
   fallbackModel: "",
   requestTimeoutSeconds: "600",
   reviewTimeoutSeconds: "",
@@ -116,7 +116,7 @@ describe("parseConfig", () => {
     expect(config).toEqual({
       githubToken: "ghs_testtoken",
       openrouterApiKey: "sk-or-testkey",
-      model: "anthropic/claude-sonnet-4-6",
+      model: "anthropic/claude-sonnet-4.6",
       fallbackModel: null,
       requestTimeoutSeconds: 600,
       reviewTimeoutSeconds: 1500,
@@ -212,6 +212,12 @@ describe("parseConfig", () => {
     expect(() => parseConfig(makeRawInputs({ maxFindings: "many" }))).toThrow(
       new Error('invalid action inputs — maxFindings: "many" is not a positive integer'),
     )
+  })
+
+  it("falls back to anthropic/claude-sonnet-4.6 for an empty model", () => {
+    const config = parseConfig(makeRawInputs({ model: "" }))
+
+    expect(config.model).toBe("anthropic/claude-sonnet-4.6")
   })
 
   it("falls back to 900 for an empty request_timeout_seconds", () => {
