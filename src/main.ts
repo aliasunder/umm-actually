@@ -2,7 +2,7 @@ import * as core from "@actions/core"
 import { context, getOctokit } from "@actions/github"
 import { OpenRouter as OpenRouterAgent } from "@openrouter/agent"
 import envVar from "env-var"
-import { parseConfig, type RawInputs } from "./config.js"
+import { ACTION_INPUT_NAMES, parseConfig, type RawInputs } from "./config.js"
 import { createContextReader } from "./context/workspace.js"
 import { createGithubClient } from "./github/client.js"
 import { createLogger, describeError } from "./logger.js"
@@ -72,33 +72,35 @@ process.on("SIGTERM", exitOnCancellationSignal)
  *   priority_docs, where empty disables priority docs.
  */
 const collectRawInputs = (): RawInputs => ({
-  githubToken: core.getInput("github_token", { required: true }),
-  openrouterApiKey: core.getInput("openrouter_api_key", { required: true }),
-  model: core.getInput("model"),
-  fallbackModel: core.getInput("fallback_model"),
-  requestTimeoutSeconds: core.getInput("request_timeout_seconds"),
-  reviewTimeoutSeconds: core.getInput("review_timeout_seconds"),
-  maxFindings: core.getInput("max_findings"),
-  severityThreshold: core.getInput("severity_threshold"),
-  conventionsFile: core.getInput("conventions_file"),
-  conventionsBudgetTokens: core.getInput("conventions_budget_tokens"),
-  phases: core.getInput("phases"),
-  contextBudgetTokens: core.getInput("context_budget_tokens"),
-  traceRelatedFiles: core.getInput("trace_related_files")
-    ? core.getBooleanInput("trace_related_files")
+  githubToken: core.getInput(ACTION_INPUT_NAMES.githubToken, { required: true }),
+  openrouterApiKey: core.getInput(ACTION_INPUT_NAMES.openrouterApiKey, { required: true }),
+  model: core.getInput(ACTION_INPUT_NAMES.model),
+  fallbackModel: core.getInput(ACTION_INPUT_NAMES.fallbackModel),
+  requestTimeoutSeconds: core.getInput(ACTION_INPUT_NAMES.requestTimeoutSeconds),
+  reviewTimeoutSeconds: core.getInput(ACTION_INPUT_NAMES.reviewTimeoutSeconds),
+  maxFindings: core.getInput(ACTION_INPUT_NAMES.maxFindings),
+  severityThreshold: core.getInput(ACTION_INPUT_NAMES.severityThreshold),
+  conventionsFile: core.getInput(ACTION_INPUT_NAMES.conventionsFile),
+  conventionsBudgetTokens: core.getInput(ACTION_INPUT_NAMES.conventionsBudgetTokens),
+  phases: core.getInput(ACTION_INPUT_NAMES.phases),
+  contextBudgetTokens: core.getInput(ACTION_INPUT_NAMES.contextBudgetTokens),
+  traceRelatedFiles: core.getInput(ACTION_INPUT_NAMES.traceRelatedFiles)
+    ? core.getBooleanInput(ACTION_INPUT_NAMES.traceRelatedFiles)
     : undefined,
-  maxScanFiles: core.getInput("max_scan_files"),
-  maxScanBytes: core.getInput("max_scan_bytes"),
-  maxRelatedFiles: core.getInput("max_related_files"),
-  maxRelatedDocs: core.getInput("max_related_docs"),
-  priorityDocs: core.getInput("priority_docs"),
-  excludePaths: core.getInput("exclude_paths"),
-  diffExcludePaths: core.getInput("diff_exclude_paths"),
-  respectLinguistGenerated: core.getInput("respect_linguist_generated")
-    ? core.getBooleanInput("respect_linguist_generated")
+  maxScanFiles: core.getInput(ACTION_INPUT_NAMES.maxScanFiles),
+  maxScanBytes: core.getInput(ACTION_INPUT_NAMES.maxScanBytes),
+  maxRelatedFiles: core.getInput(ACTION_INPUT_NAMES.maxRelatedFiles),
+  maxRelatedDocs: core.getInput(ACTION_INPUT_NAMES.maxRelatedDocs),
+  priorityDocs: core.getInput(ACTION_INPUT_NAMES.priorityDocs),
+  excludePaths: core.getInput(ACTION_INPUT_NAMES.excludePaths),
+  diffExcludePaths: core.getInput(ACTION_INPUT_NAMES.diffExcludePaths),
+  respectLinguistGenerated: core.getInput(ACTION_INPUT_NAMES.respectLinguistGenerated)
+    ? core.getBooleanInput(ACTION_INPUT_NAMES.respectLinguistGenerated)
     : undefined,
-  costSummary: core.getInput("cost_summary") ? core.getBooleanInput("cost_summary") : undefined,
-  prNumberOverride: core.getInput("pr_number"),
+  costSummary: core.getInput(ACTION_INPUT_NAMES.costSummary)
+    ? core.getBooleanInput(ACTION_INPUT_NAMES.costSummary)
+    : undefined,
+  prNumberOverride: core.getInput(ACTION_INPUT_NAMES.prNumberOverride),
 })
 
 try {
