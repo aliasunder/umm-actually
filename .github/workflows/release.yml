@@ -30,8 +30,8 @@ concurrency:
 jobs:
   # Idempotency gate. Three facts decide what the later jobs do:
   # - semver-tag: only plain vX.Y.Z tags are released (Manual Release cuts
-  #   nothing else). The floating major tag (v0) is force-moved by every
-  #   release and retriggers this workflow, so its push skips quietly; any
+  #   nothing else). The floating major tag (such as v1) is force-moved by
+  #   every release of that major version and retriggers this workflow, so its push skips quietly; any
   #   other tag shape fails loudly rather than completing green having done
   #   nothing.
   # - already-pinned: the digest-flip commit is the marker that the image was

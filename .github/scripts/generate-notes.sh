@@ -23,7 +23,7 @@ set -euo pipefail
 
 NEW_TAG="${1:?Usage: generate-notes.sh <new-tag> [previous-tag]}"
 # --match restricts to semver tags — without it, git describe would pick up
-# the floating major tag (v0) and truncate the range.
+# a floating major tag (such as v1) and truncate the range.
 PREV_TAG="${2:-$(git describe --tags --abbrev=0 --match "v[0-9]*.[0-9]*.[0-9]*" "$NEW_TAG"^ 2>/dev/null || echo "")}"
 
 if [ -n "$PREV_TAG" ]; then
