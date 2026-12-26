@@ -43,10 +43,10 @@ Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
 action, `scripts/replay/replay.ts` for the replay command). Only the entry
 points construct SDK clients and touch real `process.env`, except that
 `logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
-module importing an I/O module is a backwards dependency and a bug — enforced
-by a `@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
-(type-only imports are allowed; they're erased at compile time). Tests are
-the outermost layer, so only tests import from a `__tests__/` folder.
+module never imports an I/O module, except for types: a
+`@typescript-eslint/no-restricted-imports` block in `eslint.config.ts` enforces
+it. Tests are the outermost layer, so only tests import from a `__tests__/`
+folder.
 
 Use the official SDKs — don't hand-roll what `@actions/core`,
 `@actions/github` (octokit), `@openrouter/agent`, `@openrouter/sdk` (installed
