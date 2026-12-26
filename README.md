@@ -20,12 +20,12 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 
 umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot of your own, with its own name and avatar. To start without one, see [Using GITHUB_TOKEN](#using-github_token), where reviews post as `github-actions[bot]`.
 
-- **What it costs:** OpenRouter charges your key for each review, and every push to a PR starts one. With the default settings, one review of a PR large enough to fill the context budget costs an estimated $0.03 at the [list price](https://openrouter.ai/z-ai/glm-5.3-flash) of the default model. The company that hosts the model sets the price, and some charge several times the list price. Setting `phases` to `parallel` or `sequential` costs up to about three times as much. The workflow's job summary shows what a completed review cost. A review that fails can still be charged.
+- **What it costs:** OpenRouter charges your key for each review, and every push to a PR starts one. With the default settings, a review of a large PR costs an estimated $0.03 at the default model's [list price](https://openrouter.ai/z-ai/glm-5.3-flash). Some companies that host the model charge several times that price, and setting `phases` to `parallel` or `sequential` can cost about three times as much. The job summary shows what each completed review cost. A review that fails can still be charged.
 - **What leaves GitHub:** the PR's diff and whole files from the repository go to OpenRouter and to the company that hosts the model. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) lists everything that is sent. To use only hosts that do not routinely store it, turn on [Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr) in your OpenRouter privacy settings and choose **ZDR only**.
 
 In an organization, steps 2 to 5 need an organization owner or someone allowed to manage its Apps.
 
-1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys). A credit limit on the key caps what reviews can spend.
+1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys). To cap what reviews can spend, set a credit limit on the key.
 2. Start [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository. In the form, clear **Active** under **Webhook**.
 3. In the same form, set these repository permissions, then create the App:
    - **Contents:** Read-only
@@ -246,26 +246,28 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 
 ## Versioning
 
-`@v1` points to the newest 1.x release, so a workflow that uses it gets fixes and new features without an edit. To choose yourself when to update, use a commit SHA in its place. A release's commit is linked on its [release page](https://github.com/aliasunder/umm-actually/releases):
+`@v1` points to the newest 1.x release, so a workflow that uses it gets fixes and new features without an edit. To update only when you choose, use a release's commit SHA in its place:
 
 ```yaml
 - uses: aliasunder/umm-actually@<commit SHA> # <release>
 ```
 
+A release's commit is linked on its [release page](https://github.com/aliasunder/umm-actually/releases).
+
 These stay the same until v2:
 
-- **Inputs:** names, accepted values, and what an empty one does, apart from the defaults below
+- **Inputs:** names, accepted values, and what an empty one does. The defaults in the next list are the exception
 - **Outputs:** names, and when each one is empty
 - **Setup:** the events that start a review, and the permissions the token needs
 - **The check run:** its name, `umm-actually`, and which outcomes pass or fail it
 - **The review type:** a review only comments, and never approves a PR or requests changes
 - **Earlier findings:** the duplicate check recognizes comments from older releases
 
-These can change in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
+These can change only in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
 
 - **The default models:** to keep the ones you use now, set `model` and `fallback_model`.
-- **Default numbers and the built-in exclusion list:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths`. To keep a number, set its input.
-- **What is sent to the model:** a release can add to it. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) has the current list.
+- **Default numbers and exclusion patterns:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths`. To keep a number, set its input.
+- **What is sent to the model:** a minor release can add to it. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) has the current list.
 
 These can change in any release:
 

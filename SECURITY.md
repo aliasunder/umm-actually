@@ -56,9 +56,9 @@ action's blast radius is deliberately narrow: it writes only the PR review, PR
 comments and, when the token allows it, its own check run. It executes no code
 from the PR, and the recommended token is a GitHub App installation token scoped
 to `pull-requests: write` + `contents: read`. A successful injection can mislead
-a review into a false comment or into leaving a finding out, so don't take a review
-without findings as proof that an untrusted author's PR is safe. It cannot
-change the repository.
+a review into a false comment or into leaving a finding out. It cannot change the
+repository. A review without findings is therefore no proof that a PR from an
+untrusted author is safe.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
 suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
@@ -99,8 +99,8 @@ fix before any public disclosure.
 ## Supported versions
 
 Security fixes go into a new release, and only the newest release is supported.
-The `v1` tag always points to the newest 1.x release. If your workflow uses a
-commit SHA, move it to the newest release's commit before reporting.
+A workflow that uses `@v1` already runs it. If yours uses a commit SHA, move it to
+the newest release's commit before reporting.
 
 | Version                       | Supported |
 | ----------------------------- | --------- |
