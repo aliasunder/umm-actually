@@ -142,7 +142,7 @@ To tell the next review what you decided about a finding, reply on its thread be
 - **Whose replies count:** people who can write to the repository. Replies from anyone else, and from other Apps, are not sent to the model.
 - **Resolved without a reply:** counts as fixed.
 - **Standalone comments:** a finding posted as a PR comment has no thread, so answers to it are not read.
-- **A quiet review doesn't confirm a fix:** the model is told to report a finding again when the code still has a defect you called fixed, or contradicts your reason for rejecting it. The duplicate check ([How it works](#how-it-works), step 6) usually drops that report, because it sits where the first one did.
+- **A quiet review doesn't confirm a fix:** the model is told to report a finding again when the code still has a defect you called fixed, or contradicts your reason for rejecting it. The duplicate check ([How it works](#how-it-works), step 7) usually drops that report, because it sits where the first one did.
 - **Close or similar defects:** the same check can drop a defect in another place, when it sits near an earlier finding or has much the same title.
 - **What the model can get wrong:** an answered finding can still come back, and a valid one can be left out along with one you rejected.
 - **Seeing what was left out:** search the run log. `findings the model says it left out` is the model's own list of what a reply settled, which can miss one or add one. `dedup suppressed finding` names each finding the duplicate check dropped.
