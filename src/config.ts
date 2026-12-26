@@ -260,6 +260,14 @@ export const ACTION_INPUT_NAMES: Readonly<Record<keyof ActionConfig, string>> = 
   prNumberOverride: "pr_number",
 }
 
+/** The name a later workflow step reads each output by. */
+export const ACTION_OUTPUT_NAMES = {
+  findingsCount: "findings_count",
+  reviewUrl: "review_url",
+  modelUsed: "model_used",
+  skippedReason: "skipped_reason",
+} as const
+
 /**
  * Raw action inputs as collected in main.ts: strings from @actions/core
  * getInput, except booleans, which arrive pre-parsed via getBooleanInput
