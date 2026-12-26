@@ -252,11 +252,11 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 - uses: aliasunder/umm-actually@<commit SHA> # <release>
 ```
 
-These stay the same in every 1.x release. A change to one of them comes only with v2:
+These stay the same until v2:
 
-- **Inputs:** their names, the values they accept, and what an empty one does, apart from the defaults below
-- **Outputs:** their names, and when each one is empty
-- **Setup:** the events that can start a review, and the permissions the token needs
+- **Inputs:** names, accepted values, and what an empty one does, apart from the defaults below
+- **Outputs:** names, and when each one is empty
+- **Setup:** the events that start a review, and the permissions the token needs
 - **The check run:** its name, `umm-actually`, and which outcomes pass or fail it
 - **The review type:** a review only comments, and never approves a PR or requests changes
 - **Earlier findings:** the duplicate check recognizes comments from older releases
