@@ -254,12 +254,12 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 
 These stay the same in every 1.x release. A change to one of them comes only with v2:
 
-- **Inputs:** their names, the values they accept, and what each one does when it is empty, apart from the defaults listed below
+- **Inputs:** their names, the values they accept, and what an empty one does, apart from the defaults below
 - **Outputs:** their names, and when each one is empty
 - **Setup:** the events that can start a review, and the permissions the token needs
-- **The check run:** its name, `umm-actually`, and which outcomes pass or fail it. With a GitHub App, a branch rule can require it. A PR from a fork or from Dependabot then waits until someone comments `@umm review`
-- **The review type:** a review only comments. It never approves a PR or requests changes
-- **Earlier findings:** a newer release recognizes the comments an older one posted, so the duplicate check still works after an update
+- **The check run:** its name, `umm-actually`, and which outcomes pass or fail it
+- **The review type:** a review only comments, and never approves a PR or requests changes
+- **Earlier findings:** the duplicate check recognizes comments from older releases
 
 These can change in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
 
