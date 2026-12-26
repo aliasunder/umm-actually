@@ -94,12 +94,6 @@ export const replaySet = async (
   },
   logger: Logger,
 ): Promise<ReplaySetResult> => {
-  // Node refuses a header with a line break and quotes the whole header in its
-  // error, which would put the key into the saved results
-  if (/\s/.test(openrouterApiKey)) {
-    throw new Error("the OpenRouter key must not contain spaces or line breaks")
-  }
-
   if (!Number.isFinite(maxCostUsd) || maxCostUsd <= 0) {
     throw new Error("the cost limit must be a positive number of dollars")
   }

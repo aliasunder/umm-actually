@@ -240,7 +240,7 @@ describe("replaySet", () => {
     {
       label: "a key with a line break, without repeating it",
       overrides: { openrouterApiKey: "secret\nkey" },
-      message: "the OpenRouter key must not contain spaces or line breaks",
+      message: "invalid action inputs — openrouter_api_key: must not contain spaces or line breaks",
     },
     {
       label: "a missing cost limit",

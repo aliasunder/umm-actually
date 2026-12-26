@@ -153,7 +153,12 @@ const diffExcludePathsInput = z.string().transform((value, ctx) => {
 
 const configSchema = z.object({
   githubToken: z.string().min(1, "a value is required"),
-  openrouterApiKey: z.string().min(1, "a value is required"),
+  // Refused here so that no later request error can repeat a mis-pasted key.
+  // The message leaves the value out for the same reason
+  openrouterApiKey: z
+    .string()
+    .min(1, "a value is required")
+    .regex(/^\S*$/, "must not contain spaces or line breaks"),
   model: z.string().transform((value) => value || "anthropic/claude-sonnet-4.6"),
   // Empty means no fallback model
   fallbackModel: z.string().transform((value) => value || null),

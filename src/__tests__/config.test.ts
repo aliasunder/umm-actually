@@ -326,6 +326,20 @@ describe("parseConfig", () => {
     )
   })
 
+  // The whole message is compared, so one that repeated the key would fail
+  it.each([
+    { label: "line feed", key: "sk-or-first\nsecond" },
+    { label: "carriage return", key: "sk-or-first\rsecond" },
+    { label: "tab", key: "sk-or-first\tsecond" },
+    { label: "space", key: "sk-or-first second" },
+  ])("rejects an openrouter_api_key with a $label inside, without repeating it", ({ key }) => {
+    expect(() => parseConfig(makeRawInputs({ openrouterApiKey: key }))).toThrow(
+      new Error(
+        "invalid action inputs — openrouter_api_key: must not contain spaces or line breaks",
+      ),
+    )
+  })
+
   it("rejects an empty github_token", () => {
     expect(() => parseConfig(makeRawInputs({ githubToken: "" }))).toThrow(
       new Error("invalid action inputs — github_token: a value is required"),
