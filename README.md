@@ -256,18 +256,18 @@ A release's commit is linked on its [release page](https://github.com/aliasunder
 
 These stay the same until v2:
 
-- **Inputs:** names, accepted values, and what an empty one does. The defaults in the next list are the exception
-- **Outputs:** names, and when each one is empty
-- **Setup:** the events that start a review, and the permissions the token needs
+- **Inputs:** names, accepted values, and what an empty one does, except for the defaults below
+- **Outputs:** names, and when each is empty
+- **Setup:** the events that start a review, and the token's permissions
 - **The check run:** its name, `umm-actually`, and which outcomes pass or fail it
-- **The review type:** a review only comments, and never approves a PR or requests changes
+- **The review type:** a comment, never an approval or a request for changes
 - **Earlier findings:** the duplicate check recognizes comments from older releases
 
 These can change only in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
 
 - **The default models:** to keep the ones you use now, set `model` and `fallback_model`.
 - **Default numbers and exclusion patterns:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths`. To keep a number, set its input.
-- **What is sent to the model:** a minor release can add to it. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) has the current list.
+- **What is sent to the model:** a minor release can add to [the current list](./SECURITY.md#data-flow--know-what-leaves-github).
 
 These can change in any release:
 
