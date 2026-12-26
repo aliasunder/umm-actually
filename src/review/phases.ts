@@ -23,6 +23,7 @@
  * be resolvable by reasoning over the provided files — no assumption of
  * tools, test runs, or repository access beyond the prompt context.
  */
+
 /** One section of the shared instructions that a pass applies. */
 export type PassSection = {
   subject: string
@@ -69,9 +70,8 @@ Documentation accuracy: if the PR modifies user-facing docs, verify factual
 claims (capabilities, architecture, data flow) match the actual
 implementation — a doc claiming "no external communication" when the system
 has outbound sync is a correctness bug. When unchanged documentation files
-are provided as context (whether because they reference changed code or
-because they are priority documentation), check every factual claim in those
-docs against the current implementation — flag
+are provided as context, check every factual claim in those docs against the
+current implementation — flag
 stale descriptions, outdated architecture references, incorrect parameter
 names, and capability claims that no longer hold.
 
@@ -101,7 +101,7 @@ has a boundary; the boundary is what separates a finding from noise.
 Naming: values named for what they ARE (searchText, not needle); functions
 named for what they DO, specifically; callback params explicit (entry, not
 e); booleans named for the affirmative state. Side-effect prefixes (ensure*, check*, init*, setup*) on functions whose
-return value callers consume misstates the point — name for the return
+return value callers consume misstate the point — name for the return
 (getPdfEngine, resolveConfig). Boundary: keep the prefix when every call
 site in the provided files ignores the return (a true ensure-invariant).
 
@@ -145,11 +145,9 @@ Comments earn their place with non-obvious domain context; never restate a
 self-documenting name; a long explanatory comment is a signal to simplify
 the code instead. Regex constants get doc comments saying what they match.
 
-Simplicity: simple over clever; working is the floor, not the bar. Each line
-should read on its own without the reader simulating the code. Built-ins
-over manual string surgery: split/slice/index arithmetic on URLs, paths,
-query strings, headers, or dates — check for a stdlib parser (URL.parse,
-URLSearchParams, path.*) and flag the manual version.
+Built-ins over manual string surgery: split/slice/index arithmetic on URLs,
+paths, query strings, headers, or dates — check for a stdlib parser
+(URL.parse, URLSearchParams, path.*) and flag the manual version.
   Wrong: req.originalUrl.split("?")[0] ?? req.originalUrl
   Right: URL.parse(req.originalUrl, "http://localhost")?.pathname ?? req.originalUrl
 Boundary: don't flag genuinely lexical operations or formats with no
@@ -190,7 +188,11 @@ For test files, audit each it() individually:
   test — if it is derivable, flag it: the test must assert the exact value.
   objectContaining boundary: keep when omitted fields are nondeterministic
   (timestamps, IDs), not test-owned (third-party params), or asserted
-  separately.
+  separately. A loose matcher is also enough for a control call, such as
+  expect(list(root).length).toBeGreaterThan(0) beside
+  expect(list(outside)).toEqual([]). It shows that the function returns results
+  when the guard does not fire, which answers the early-return trap, so it is no
+  wrong-item pass.
   Wrong (passes even when the resolved value is not the intended one):
     expect(phases).toHaveLength(1)
     expect(phases[0]?.id).toBeTruthy()
@@ -223,7 +225,8 @@ For production files, find coverage gaps — classify each change:
 - changed behavior → existing tests must reflect the new contract
 - bug fix → needs a regression test that fails if the fix is reverted
 - refactor-only → no new tests IF existing tests still cover the behavior
-Report each gap with the specific untested scenario. In changed test files,
+Report each gap with the specific untested scenario, after the search that
+"Missing is a claim to check" asks for. In changed test files,
 flag coverage regressions: removed it() blocks, weakened assertions (toBe →
 toBeDefined, exact match → toContain), and skipped or commented-out tests.
 Filter and exclusion tests must seed data both inside AND outside the filter
@@ -304,12 +307,10 @@ export const CI_WORKFLOW_CHECKS = `For CI/workflow files (.yml), also check:
 - Untrusted input (PR titles/bodies, comments, branch names) passed via
   quoted env vars, never interpolated into run: commands.
 - concurrency blocks on deploy workflows.
-- if: conditions reference only context visible at evaluation time —
-  step-level env is not; GitHub evaluates if: before the step runs.
-- Step and job names match what the step actually does — an always-skipped
-  "Configure X" step is a description-vs-implementation bug.
-- run: shell logic survives bash -e — a failing "[ test ] && cmd"
-  short-circuit aborts the job; use if/then/fi.`
+- if: conditions reference only available contexts: never secrets, and never
+  env in a job-level if:. A step's if: can read env, its own included.
+- run: blocks survive bash -e — a false "[ test ] && cmd" fails the step when
+  it ends the script or a function called as its own command; use if/then/fi.`
 
 export const REPORTING_RULES = `REPORTING RULES — these override intuition:
 - No silent skipping: every issue found during analysis is reported,
@@ -345,6 +346,21 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   signature accepts is reached through that signature, even when no provided
   caller exists or the only caller checks first. Never block because the
   failure is rare, small, cheap or limited to the worst reasonable input size.
+- Missing is a claim to check: before you report that a case has no test, that
+  a document, comment or description lacks something, or that an edit dropped
+  it, look for it in the provided files.
+  For a test, that is an assertion about the same case, in any provided test
+  file, that would fail if that case broke. A test that only runs the same
+  code does not count.
+  For text, search the same section, the place it links to, and the comment on
+  the constant it names: where the reader who needs it looks next.
+  When you find it, write the blocked: line above, quoting it, and emit no
+  finding. Otherwise add a line to "analysis" that starts with the finding's
+  title and names the files you searched.
+  Boundary: this rule does not cover a weak assertion or an unrealistic
+  fixture, so report those as usual. A fact in another document that this text
+  does not link to does not count. Text that the conventions file requires in
+  that place, and two passages that contradict each other, are findings.
 - Same-pattern sweep: when a trigger fires on changed code, scan the rest
   of that file and the provided related files for other instances of the
   same pattern, including pre-existing ones. Boundary: sweep the specific

@@ -87,10 +87,7 @@ describe("DIMENSION_CORRECTNESS_SECURITY", () => {
 
   it("includes the unchanged-doc staleness instruction", () => {
     expect(DIMENSION_CORRECTNESS_SECURITY.replace(/\s+/g, " ")).toContain(
-      "When unchanged documentation files are provided as context",
-    )
-    expect(DIMENSION_CORRECTNESS_SECURITY).toContain(
-      "stale descriptions, outdated architecture references",
+      "When unchanged documentation files are provided as context, check every factual claim in those docs against the current implementation — flag stale descriptions, outdated architecture references, incorrect parameter names, and capability claims that no longer hold.",
     )
   })
 
@@ -135,10 +132,8 @@ describe("DIMENSION_CODE_QUALITY", () => {
   })
 
   it("flags side-effect prefixes on value-returning functions with a call-site boundary", () => {
-    const normalized = DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")
-    expect(normalized).toContain("Side-effect prefixes (ensure*, check*, init*, setup*)")
-    expect(normalized).toContain(
-      "keep the prefix when every call site in the provided files ignores the return",
+    expect(DIMENSION_CODE_QUALITY.replace(/\s+/g, " ")).toContain(
+      "Side-effect prefixes (ensure*, check*, init*, setup*) on functions whose return value callers consume misstate the point — name for the return (getPdfEngine, resolveConfig). Boundary: keep the prefix when every call site in the provided files ignores the return (a true ensure-invariant).",
     )
   })
 
@@ -178,6 +173,19 @@ describe("DIMENSION_TEST_QUALITY", () => {
     expect(normalized).toContain("not test-owned (third-party params)")
   })
 
+  it("accepts a loose matcher on the control call that proves a guard caused an empty result", () => {
+    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
+      "A loose matcher is also enough for a control call, such as expect(list(root).length).toBeGreaterThan(0) beside expect(list(outside)).toEqual([]). It shows that the function returns results when the guard does not fire, which answers the early-return trap, so it is no wrong-item pass.",
+    )
+  })
+
+  it("sends every coverage gap through the missing-claim search", () => {
+    expect(DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")).toContain(
+      'Report each gap with the specific untested scenario, after the search that "Missing is a claim to check" asks for.',
+    )
+    expect(REPORTING_RULES).toContain("- Missing is a claim to check:")
+  })
+
   it("names all four two-bar traps including wrong-item", () => {
     const normalized = DIMENSION_TEST_QUALITY.replace(/\s+/g, " ")
     expect(normalized).toContain("silent no-op")
@@ -206,6 +214,12 @@ describe("DIMENSION_TEST_QUALITY", () => {
 })
 
 describe("DIMENSION_SUBTLE_BUGS", () => {
+  it("checks step and job names, with descriptions and doc comments, against the code path", () => {
+    expect(DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")).toContain(
+      'Quote each sentence of every description, doc comment, and step or job name in changed files, extract its factual claims ("sorted by X", "creates X if missing", "requires Z", "returns empty array, not an error"), and trace each claim to the code path.',
+    )
+  })
+
   it("carries the SQL, merge-asymmetry, and TOCTOU sub-checks", () => {
     const normalized = DIMENSION_SUBTLE_BUGS.replace(/\s+/g, " ")
     expect(normalized).toContain("COUNT(*) vs COUNT(DISTINCT)")
@@ -232,10 +246,16 @@ describe("DIMENSION_SUBTLE_BUGS", () => {
 })
 
 describe("CI_WORKFLOW_CHECKS", () => {
-  it("carries the bash -e short-circuit and if:-evaluation-time rules", () => {
-    const normalized = CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")
-    expect(normalized).toContain('a failing "[ test ] && cmd" short-circuit aborts the job')
-    expect(normalized).toContain("GitHub evaluates if: before the step runs")
+  it("names the contexts an if: condition cannot read, and lets a step's if: read env", () => {
+    expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
+      "- if: conditions reference only available contexts: never secrets, and never env in a job-level if:. A step's if: can read env, its own included.",
+    )
+  })
+
+  it("flags a false test that ends a script or function under bash -e", () => {
+    expect(CI_WORKFLOW_CHECKS.replace(/\s+/g, " ")).toContain(
+      '- run: blocks survive bash -e — a false "[ test ] && cmd" fails the step when it ends the script or a function called as its own command; use if/then/fi.',
+    )
   })
 })
 
@@ -262,6 +282,27 @@ describe("REPORTING_RULES", () => {
     ].join(" ")
 
     expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedReachabilityRule)
+  })
+
+  it("requires a search before a missing-claim finding, and says what does not count as found", () => {
+    const expectedMissingClaimRule = [
+      "- Missing is a claim to check: before you report that a case has no test, that a document, comment or description lacks something, or that an edit dropped it, look for it in the provided files.",
+      "For a test, that is an assertion about the same case, in any provided test file, that would fail if that case broke. A test that only runs the same code does not count.",
+      "For text, search the same section, the place it links to, and the comment on the constant it names: where the reader who needs it looks next.",
+      'When you find it, write the blocked: line above, quoting it, and emit no finding. Otherwise add a line to "analysis" that starts with the finding\'s title and names the files you searched.',
+      "Boundary: this rule does not cover a weak assertion or an unrealistic fixture, so report those as usual. A fact in another document that this text does not link to does not count. Text that the conventions file requires in that place, and two passages that contradict each other, are findings.",
+    ].join(" ")
+
+    expect(REPORTING_RULES.replace(/\s+/g, " ")).toContain(expectedMissingClaimRule)
+  })
+
+  it("defines the blocked: line before the missing-claim rule points back to it", () => {
+    const normalized = REPORTING_RULES.replace(/\s+/g, " ")
+    const blockedLinePosition = normalized.indexOf('blocked: <path>: "<line>"')
+    const missingClaimPosition = normalized.indexOf("write the blocked: line above")
+
+    expect(blockedLinePosition).toBeGreaterThanOrEqual(0)
+    expect(missingClaimPosition).toBeGreaterThan(blockedLinePosition)
   })
 
   it("requires same-pattern sweep when a trigger fires, with a scope boundary", () => {
