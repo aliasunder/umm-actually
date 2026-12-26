@@ -1,6 +1,8 @@
-/** A new default that reasons about every review also needs an entry in
- *  ALWAYS_REASONING_MODELS (client.ts), or the client accepts its answers that
- *  skipped the reasoning. */
+/** A change of the default also has to:
+ *  - add a model that reasons about every review to ALWAYS_REASONING_MODELS
+ *    (client.ts), or the client accepts its answers that skipped the reasoning
+ *  - keep the former default matched in matchesDefaultModel, or a workflow that
+ *    names it loses its fallback and its limit on the hosts */
 export const DEFAULT_MODEL = "z-ai/glm-5.3-flash"
 
 /** A dated version: OpenRouter's undated DeepSeek slug names an older model. */

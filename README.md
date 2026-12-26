@@ -20,7 +20,7 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 
 umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot of your own, with its own name and avatar. To start without one, see [Using GITHUB_TOKEN](#using-github_token), where reviews post as `github-actions[bot]`.
 
-- **What it costs:** OpenRouter charges your key for each review. With the default settings, a PR large enough to fill the context budget costs an estimated $0.03 at the [list price](https://openrouter.ai/z-ai/glm-5.3-flash) of the default model. The company that hosts the model sets the price, and some charge several times the list price. Setting `phases` to `parallel` or `sequential` costs up to about three times as much. The workflow's job summary shows what each run cost.
+- **What it costs:** OpenRouter charges your key for each review, and every push to a PR starts one. With the default settings, one review of a PR large enough to fill the context budget costs an estimated $0.03 at the [list price](https://openrouter.ai/z-ai/glm-5.3-flash) of the default model. The company that hosts the model sets the price, and some charge several times the list price. Setting `phases` to `parallel` or `sequential` costs up to about three times as much. The workflow's job summary shows what a completed review cost. A review that fails can still be charged.
 - **What leaves GitHub:** the PR's diff and whole files from the repository go to OpenRouter and to the company that hosts the model. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) lists everything that is sent. To use only hosts that do not routinely store it, turn on [Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr) in your OpenRouter privacy settings and choose **ZDR only**.
 
 In an organization, steps 2 to 5 need an organization owner or someone allowed to manage its Apps.
@@ -254,17 +254,21 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 
 These stay the same in every 1.x release. A change to one of them comes only with v2:
 
-- **Inputs:** their names, the values this README documents for them, and which features an empty input turns on or off
+- **Inputs:** their names, the values they accept, and what each one does when it is empty, apart from the defaults listed below
 - **Outputs:** their names, and when each one is empty
 - **Setup:** the events that can start a review, and the permissions the token needs
-- **The check run:** its name, `umm-actually`, and which outcomes pass or fail it, so a branch rule can require it
+- **The check run:** its name, `umm-actually`, and which outcomes pass or fail it. With a GitHub App, a branch rule can require it. A PR from a fork or from Dependabot then waits until someone comments `@umm review`
 - **The review type:** a review only comments. It never approves a PR or requests changes
-- **Earlier findings:** a newer release recognizes the comments an older one posted, so an update doesn't post the same findings again
+- **Earlier findings:** a newer release recognizes the comments an older one posted, so the duplicate check still works after an update
 
-These can change in a 1.x release:
+These can change in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
 
-- **The default models:** a new default comes in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) names it. To keep the models you use now, set `model` and `fallback_model`.
-- **Default numbers and the built-in exclusion list:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths` follow the same rule. To keep a number, set its input.
+- **The default models:** to keep the ones you use now, set `model` and `fallback_model`.
+- **Default numbers and the built-in exclusion list:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths`. To keep a number, set its input.
+- **What is sent to the model:** a release can add to it. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) has the current list.
+
+These can change in any release:
+
 - **What a review finds:** the instructions to the model change, so the same PR can get different findings.
 - **Text and layout:** comments, the job summary, the cost report and log lines.
 

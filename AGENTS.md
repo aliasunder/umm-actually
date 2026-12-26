@@ -221,9 +221,10 @@ files. Prefer SDK-provided types over redefining shapes.
   breaking change. Breaking means a documented, supported input or output
   stops working; accidental behaviour can change.
 - The README's Versioning section lists what stays the same within a major
-  version. A change to an item on that list is a breaking change. A PR that
-  changes a default model or number says so in its title, because the
-  changelog is made of PR titles.
+  version. A change to an item on that list is a breaking change. The section
+  also lists what only a minor release may change. A PR that changes one of
+  those items names it in the title, because the changelog is made of PR
+  titles.
 - The declared contract and the runtime say the same thing. `action.yml` and
   the README never advertise a default or a rejection that `config.ts`
   doesn't perform. A stricter contract is a runtime change first, then the
