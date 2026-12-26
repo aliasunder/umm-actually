@@ -11,7 +11,13 @@ import { createOpenRouterClient } from "../../src/openrouter/client.js"
 import { createPromptedGenerateFindings } from "../../src/orchestrate.js"
 import { renderComparison } from "./compare-results.js"
 import { replayCase, type CreateGenerateFindings } from "./replay-case.js"
-import { readCaseFile, readClaims, readConfigurations, readSavedRun } from "./replay-files.js"
+import {
+  readCaseFile,
+  readClaims,
+  readConfigurations,
+  readSavedRun,
+  selectCases,
+} from "./replay-files.js"
 import { replaySet, type ReplaySetResult } from "./replay-set.js"
 
 const logger = createLogger("replay")
@@ -59,6 +65,7 @@ const runReplay = async (): Promise<void> => {
   const { values: options } = parseArgs({
     options: {
       cases: { type: "string" },
+      "case-ids": { type: "string", default: "" },
       claims: { type: "string" },
       configurations: { type: "string" },
       "max-cost-usd": { type: "string" },
@@ -73,6 +80,10 @@ const runReplay = async (): Promise<void> => {
     throw new Error("nothing to compare: pass --configurations, --results or both")
   }
 
+  if (options["case-ids"].trim() && !configurationsPath) {
+    throw new Error("--case-ids needs --configurations")
+  }
+
   const claims = options.claims ? readClaims(options.claims) : []
   const savedRuns = options.results.map(readSavedRun)
   mkdirSync(outputFolder, { recursive: true })
@@ -83,7 +94,7 @@ const runReplay = async (): Promise<void> => {
     return replaySet(
       {
         ...readEngineVersion(),
-        caseFile: readCaseFile(casesPath),
+        caseFile: selectCases(readCaseFile(casesPath), options["case-ids"]),
         configurations: readConfigurations(path),
         openrouterApiKey: envVar
           .from(process.env)

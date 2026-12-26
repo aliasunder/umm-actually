@@ -34,6 +34,8 @@ configuration and a call that timed out records no cost.
   the "before" side. Run folders passed with `--results` count ahead of the
   list, in the order given.
 - **To repeat a configuration,** list it twice under the same name.
+- **To replay some of the cases,** name them: `--case-ids case-02,case-05`, or the
+  workflow's `case_ids` input.
 - **To run it with the repository's key,** start the Replay workflow on the
   branch and download its `replay-results` artifact. The workflow has no claims,
   so compare its run folders on your machine.
@@ -50,6 +52,25 @@ To compare a prompt change, replay the same inputs on both versions:
    npm run replay -- --claims ~/umm-replay/claims.json --out ~/umm-replay/comparison \
      --results ~/umm-replay/main/before-run-1 --results ~/umm-replay/branch/after-run-1
    ```
+
+Start steps 1 and 2 together, each in its own checkout or workflow run. The same
+prompts can find more or less at another time, by as much as a real change does.
+
+### A short replay
+
+A few cases run several times cost less than the whole set, and can still show a
+large loss.
+
+1. Choose cases in which earlier runs found many known valid claims. The other
+   cases cost as much and show little.
+2. Decide how many runs each side gets before you start, at least three. With one
+   run of five cases, no result can count as a change.
+3. Read the report's counts before its verdict. A case that one run did not finish
+   is left out of all of them, and a run without a partner on the other side is
+   not compared.
+
+A short replay can't show a small loss, or one in a kind of pull request that the
+chosen cases don't cover.
 
 ## Reading the comparison
 
