@@ -14,6 +14,7 @@ export type AttemptOutcome =
   | "api_error"
   | "timeout"
   | "empty_content"
+  | "no_reasoning"
   | "response_incomplete"
   | "invalid_json"
   | "schema_mismatch"
@@ -53,10 +54,13 @@ export type ReviewRequest = {
   model: string
   instructions: string
   input: string | { role: "user"; content: string }[]
-  /** OpenRouter sends requests of one session to the provider that answered
-   *  the first, which is where their shared text is cached. */
-  sessionId?: string
   maxOutputTokens: number
+  /** OpenRouter keeps the requests of one session at one provider.
+   *  - The calls of a split review share one, so they can read their shared
+   *    text from that provider's cache.
+   *  - A retry gets a new one. Without a session id, OpenRouter recognizes a
+   *    repeated prompt and keeps that at one provider too. */
+  sessionId?: string
   text: {
     format: {
       type: "json_schema"
@@ -335,43 +339,31 @@ const parseJsonOrNull = (text: string): { parsed: unknown } | null => {
   }
 }
 
-/** The session id of one attempt.
- *  - A model's first attempt joins the review's session. OpenRouter tracks a
- *    session per model, so the fallback model is not sent to the provider that
- *    failed the primary one.
- *  - A retry on the same model gets its own session, because the shared one
- *    would return it to the provider that just failed. */
-const getAttemptSessionId = (sharedSessionId: string, modelAttemptNumber: number): string => {
-  return modelAttemptNumber === 1 ? sharedSessionId : randomUUID()
-}
-
 const buildReviewRequest = ({
   systemPrompt,
   userPrompt,
-  splitPhase,
+  passMessage,
   model,
-  modelAttemptNumber,
   maxOutputTokens,
+  sessionId,
 }: {
   systemPrompt: string
   userPrompt: string
-  splitPhase: SplitPhaseRequest | undefined
+  passMessage: string | undefined
   model: string
-  modelAttemptNumber: number
   maxOutputTokens: number
+  sessionId: string | undefined
 }): ReviewRequest => ({
   model,
   instructions: systemPrompt,
-  ...(splitPhase
-    ? {
-        input: [
-          { role: "user", content: userPrompt },
-          { role: "user", content: splitPhase.passMessage },
-        ],
-        sessionId: getAttemptSessionId(splitPhase.sessionId, modelAttemptNumber),
-      }
-    : { input: userPrompt }),
+  input: passMessage
+    ? [
+        { role: "user", content: userPrompt },
+        { role: "user", content: passMessage },
+      ]
+    : userPrompt,
   maxOutputTokens,
+  ...(sessionId ? { sessionId } : {}),
   text: {
     format: {
       type: "json_schema",
@@ -382,12 +374,20 @@ const buildReviewRequest = ({
   },
 })
 
+/** A completed model call, as the log lines name it. */
+type BilledGeneration = {
+  /** Finds the call in OpenRouter's activity log. */
+  generationId: string
+  /** Null when the call reported no usage. */
+  reasoningTokens: number | null
+}
+
 type SingleAttempt =
   | {
       kind: "accepted"
       review: ReviewResponse
       routedModel: string
-      generationId: string
+      generation: BilledGeneration
       attempt: ModelAttempt
     }
   | {
@@ -396,8 +396,8 @@ type SingleAttempt =
       retryable: boolean
       /** An auth or credit status. The key fails for every model, so the ladder stops. */
       keyRejected: boolean
-      /** The generation the attempt billed, when a model call completed. */
-      generationId: string | null
+      /** Null when no model call completed. */
+      generation: BilledGeneration | null
     }
   | {
       kind: "context_overflow"
@@ -437,12 +437,12 @@ export class ReviewRequestError extends Error {
 
 /** The generation a failed attempt billed. A context overflow is an HTTP 400,
  *  so its call never completed. */
-const getBilledGenerationId = (
+const getBilledGeneration = (
   attemptResult: Exclude<SingleAttempt, { kind: "accepted" }>,
-): string | null => {
+): BilledGeneration | null => {
   switch (attemptResult.kind) {
     case "failed":
-      return attemptResult.generationId
+      return attemptResult.generation
     case "context_overflow":
       return null
   }
@@ -496,7 +496,12 @@ const attemptFromRejection = ({
   // A call the SDK reported as completed was billed, even when the SDK then
   // rejected its final response
   const reportedUsage = getReportedCallUsage(completedCall)
-  const generationId = completedCall?.responseId ?? null
+  const generation: BilledGeneration | null = completedCall
+    ? {
+        generationId: completedCall.responseId,
+        reasoningTokens: completedCall.usage?.reasoningTokens ?? null,
+      }
+    : null
 
   // attemptFromResponse records a response with no text as empty_content, so
   // an empty final turn takes the same outcome and retries like any
@@ -515,7 +520,7 @@ const attemptFromRejection = ({
       },
       retryable: true,
       keyRejected: false,
-      generationId,
+      generation,
     }
   }
 
@@ -551,7 +556,7 @@ const attemptFromRejection = ({
     attempt,
     retryable: !isStructuralClientError,
     keyRejected,
-    generationId,
+    generation,
   }
 }
 
@@ -569,8 +574,32 @@ const isBlankReview = (review: ReviewResponse): boolean => {
   return realFindings.length === 0 && review.analysis.trim().length < MIN_ANALYSIS_CHARACTERS
 }
 
+/** The models that reason about every review when a provider runs them
+ *  properly, by the name a response gives them.
+ *  - Leave out a model that may answer without reasoning, because its sound
+ *    reviews would fail.
+ *  - A response keeps the `:tee` suffix, which OpenRouter lists as a model of
+ *    its own. It drops the routing suffixes, such as `:online`. */
+const ALWAYS_REASONING_MODELS: ReadonlySet<string> = new Set([
+  "z-ai/glm-5.3-flash",
+  "z-ai/glm-5.3-flash:tee",
+])
+
+/** The highest reasoning token count of an answer that skipped its reasoning.
+ *  Such answers report 0 or 1; a review that was reasoned about reports more
+ *  than 1,000. */
+const MAX_SKIPPED_REASONING_TOKENS = 1
+
+/** Some providers return a well-formed review without running the model's
+ *  reasoning. Accepted, it would report a clean pass over code the model
+ *  hardly considered. */
+const hasSkippedReasoning = (routedModel: string, reasoningTokens: number | null): boolean => {
+  if (reasoningTokens === null) return false
+  return ALWAYS_REASONING_MODELS.has(routedModel) && reasoningTokens <= MAX_SKIPPED_REASONING_TOKENS
+}
+
 /** The attempt a resolved SDK call records: accepted, or failed with the
- *  outcome that names why its text is not a review. */
+ *  outcome that names why its answer is not a usable review. */
 const attemptFromResponse = ({
   model,
   response,
@@ -590,6 +619,12 @@ const attemptFromResponse = ({
     costUsd: response.usage?.cost ?? null,
     durationMs: completedCall?.durationMs ?? null,
   }
+
+  // A Responses result's `id` is its generation id (`gen-…`)
+  const generation: BilledGeneration = {
+    generationId: response.id,
+    reasoningTokens: response.usage?.outputTokensDetails.reasoningTokens ?? null,
+  }
   const failedAttempt = ({
     outcome,
     errorSummary,
@@ -601,7 +636,7 @@ const attemptFromResponse = ({
     attempt: { model, outcome, ...usage, errorSummary },
     retryable: true,
     keyRejected: false,
-    generationId: response.id,
+    generation,
   })
   const failedValidation = (outcome: AttemptOutcome, errorSummary: string): SingleAttempt => {
     // The provider stopped the response early, at the output ceiling or a
@@ -649,13 +684,20 @@ const attemptFromResponse = ({
     )
   }
 
+  // This skips failedValidation, which would blame an early stop by the
+  // provider. The review is whole, so a stop is not what was wrong with it
+  if (hasSkippedReasoning(response.model, generation.reasoningTokens)) {
+    return failedAttempt({
+      outcome: "no_reasoning",
+      errorSummary: `the provider reported a reasoning token count of ${generation.reasoningTokens}`,
+    })
+  }
+
   return {
     kind: "accepted",
     review: parsedReview.data,
     routedModel: response.model,
-
-    // A Responses result's `id` is its generation id (`gen-…`)
-    generationId: response.id,
+    generation,
     attempt: { model, outcome: "accepted", ...usage, errorSummary: null },
   }
 }
@@ -763,7 +805,7 @@ export const createOpenRouterClient = ({
           },
           retryable: true,
           keyRejected: false,
-          generationId: null,
+          generation: null,
         }
       case "rejected":
         return attemptFromRejection({
@@ -809,21 +851,27 @@ export const createOpenRouterClient = ({
     for (const [ladderIndex, ladderModel] of modelLadder.entries()) {
       const nextLadderModel = modelLadder[ladderIndex + 1]
 
-      // Both are reassigned across this model's attempts. Each model starts at
-      // the full ceiling because its own endpoints decide what fits, so a
-      // context overflow lowers the ceiling only for the same model's retry
+      // All three are reassigned across this model's attempts. Each model
+      // starts at the full ceiling because its own endpoints decide what fits,
+      // so a context overflow lowers the ceiling only for the same model's retry
       let maxOutputTokens = MAX_OUTPUT_TOKENS
       let modelAttemptNumber = 1
+
+      // Each model starts in the review's shared session. OpenRouter tracks a
+      // session per model, so the fallback model is not sent to the provider
+      // that failed the primary one
+      let sessionId = splitPhase?.sessionId
+
       while (modelAttemptNumber <= MAX_ATTEMPTS_PER_MODEL) {
         ensureReviewTimeRemaining()
         const attemptResult = await attemptOnce(
           buildReviewRequest({
             systemPrompt,
             userPrompt,
-            splitPhase,
+            passMessage: splitPhase?.passMessage,
             model: ladderModel,
-            modelAttemptNumber,
             maxOutputTokens,
+            sessionId,
           }),
           logger,
         )
@@ -833,7 +881,7 @@ export const createOpenRouterClient = ({
           logger.info("review response accepted", {
             model: ladderModel,
             routedModel: attemptResult.routedModel,
-            generationId: attemptResult.generationId,
+            ...attemptResult.generation,
             totalAttemptCount: attempts.length,
           })
           return {
@@ -845,16 +893,12 @@ export const createOpenRouterClient = ({
 
         attempts.push(attemptResult.attempt)
 
-        // The generation id lets an operator look up a billed failed attempt
-        // on OpenRouter; an attempt with no completed call has none
-        const billedGenerationId = getBilledGenerationId(attemptResult)
-
         logger.warn("review attempt failed", {
           model: ladderModel,
           modelAttemptNumber,
           outcome: attemptResult.attempt.outcome,
           errorSummary: attemptResult.attempt.errorSummary,
-          ...(billedGenerationId ? { generationId: billedGenerationId } : {}),
+          ...getBilledGeneration(attemptResult),
         })
 
         if (attemptResult.kind === "failed" && attemptResult.keyRejected) {
@@ -899,6 +943,15 @@ export const createOpenRouterClient = ({
             model: ladderModel,
             maxOutputTokens,
           })
+        }
+
+        // OpenRouter sends a repeated prompt back to the provider that answered
+        // it, so the retry of a failed attempt starts a new session and gets a
+        // provider chosen afresh. The retry after a context overflow keeps its
+        // session, because a refused request ties the session to no provider
+        // and the one that answers can serve a split review's other calls
+        if (attemptResult.kind === "failed") {
+          sessionId = randomUUID()
         }
 
         // The delay shrinks to the time left so it never outlasts the review

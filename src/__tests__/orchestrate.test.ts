@@ -4957,6 +4957,7 @@ describe("staged phases", () => {
         model: "test/model",
         routedModel: "test/model",
         generationId: "completed",
+        reasoningTokens: 0,
         totalAttemptCount,
       },
     })

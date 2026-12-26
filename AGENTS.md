@@ -23,12 +23,14 @@ its callers, and pre-existing bugs in traced code are valid findings.
 action.yml                 # action metadata — inputs/outputs, runs.using: docker
 Dockerfile                 # multi-stage: build (tsc) → slim runtime
 fixtures/                  # test fixtures (event payloads, sample diff, LLM responses)
+scripts/
+  replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
 src/
   main.ts                  # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
   config.ts                # action inputs → validated ActionConfig
   logger.ts                # structured JSON logger — levels, child contexts, lazy props
   github/                  # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/              # OpenRouter I/O: review requests through @openrouter/agent, per-attempt and shared review deadlines, retry ladder (up to two attempts per model, then the fallback_model input; on HTTP errors, timeouts, invalid structured output), cost summary
+  openrouter/              # OpenRouter I/O: review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder (up to two attempts per model, then the fallback_model input), cost summary
   diff/                    # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap: at most 2 "*" per path segment so matching cannot backtrack for minutes)
   context/                 # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
   review/                  # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch (defined under Review instruction authoring), prompt, non-finding filter and unknown-file filter (README sections of those names), cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
@@ -38,11 +40,12 @@ src/
 ## Module layering
 
 Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
-`context/`) → composition (`orchestrate.ts`) → entry point (`main.ts`). Only
-`main.ts` constructs SDK clients and touches real `process.env`, except that
-`logger.ts` reads `LOG_LEVEL`. A pure module importing an I/O module is a
-backwards dependency and a bug — enforced by a
-`@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
+`context/`) → composition (`orchestrate.ts`) → entry points (`main.ts` for the
+action, `scripts/replay/replay.ts` for the replay command). Only the entry
+points construct SDK clients and touch real `process.env`, except that
+`logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
+module importing an I/O module is a backwards dependency and a bug — enforced
+by a `@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
 (type-only imports are allowed; they're erased at compile time). Tests are
 the outermost layer, so only tests import from a `__tests__/` folder.
 
@@ -509,6 +512,8 @@ element is here because its absence measurably cost findings in live runs:
   alarm the rule must drop and one real violation it must keep. Put the same
   plants on a PR cut from main, so main's instructions review them. The test
   counts only when main's review posts the false alarm.
+- **Replay past reviews.** To see what a changed instruction does to findings on
+  past pull requests, follow `scripts/replay/README.md`.
 
 ## CI conventions
 

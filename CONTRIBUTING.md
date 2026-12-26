@@ -32,6 +32,9 @@ docker build .        # what CI's smoke step runs
 
 All of these must pass before pushing — CI runs the same steps.
 
+To see what a prompt or model change does to reviews before it ships, replay past
+pull requests: [scripts/replay/README.md](./scripts/replay/README.md).
+
 ## Code conventions
 
 Conventions live in [AGENTS.md](./AGENTS.md) — the single source of truth. Key
@@ -39,9 +42,9 @@ points:
 
 - Functional style, immutable by default; no `any`, no `as`, no `!` — runtime
   guards and Zod narrowing instead
-- Pure modules (`diff/`, `review/`) never import I/O modules; only `main.ts`
-  constructs SDK clients and touches `process.env`, except that `logger.ts`
-  reads `LOG_LEVEL`
+- Pure modules (`diff/`, `review/`) never import I/O modules; only the entry
+  points (`main.ts`, `scripts/replay/replay.ts`) construct SDK clients and touch
+  `process.env`, except that `logger.ts` reads `LOG_LEVEL`
 - Use the official SDKs (`@actions/core`, `@actions/github`,
   `@openrouter/agent`, `@openrouter/sdk` (installed by `@openrouter/agent`) for
   Responses result and error shapes and the `HTTPClient` fetcher in tests,
