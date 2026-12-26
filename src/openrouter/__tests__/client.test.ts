@@ -424,6 +424,17 @@ const getSentInputs = (stub: {
   }))
 }
 
+/** The model and provider preference of every review request sent, in order. A
+ *  request without a preference shows null. */
+const getSentProviders = (stub: {
+  modelCalls: { request: ReviewRequest }[]
+}): { model: string; provider: ReviewRequest["provider"] | null }[] => {
+  return stub.modelCalls.map(({ request }) => ({
+    model: request.model,
+    provider: request.provider ?? null,
+  }))
+}
+
 describe("captured Responses fixtures", () => {
   it("the overflow and bad-key bodies build the SDK's error classes with their status and message", () => {
     const overflowError = makeBadRequestError(overflowErrorBody)
@@ -642,6 +653,7 @@ describe("requestReview", () => {
           instructions: "system prompt",
           input: "user prompt",
           maxOutputTokens: 128_000,
+          provider: { dataCollection: "deny" },
           text: {
             format: {
               type: "json_schema",
@@ -655,6 +667,87 @@ describe("requestReview", () => {
         },
         options: { retries: { strategy: "none" } },
       },
+    ])
+  })
+
+  it.each([
+    "z-ai/glm-5.3-flash",
+    "z-ai/glm-5.3-flash:online:floor",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "deepseek/deepseek-v4.1-flash-1214:online",
+    "DeepSeek/DeepSeek-V4.1-Flash-1214",
+  ])("refuses providers that collect data for the default model %s", async (model) => {
+    const stub = makeClientStubs({ modelResults: [{ value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, model }, logger)
+
+    expect(getSentProviders(stub)).toEqual([{ model, provider: { dataCollection: "deny" } }])
+  })
+
+  it.each([
+    "anthropic/claude-sonnet-4.6",
+    "deepseek/deepseek-v4.1-flash",
+    "deepseek/deepseek-v4.1-flash-1214:batch",
+    "z-ai/glm-5.3-flash:tee",
+  ])("leaves the choice of providers for another model, %s, to OpenRouter", async (model) => {
+    const stub = makeClientStubs({ modelResults: [{ value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, model }, logger)
+
+    expect(getSentProviders(stub)).toEqual([{ model, provider: null }])
+  })
+
+  it("decides the provider limit for each model when the review moves to the fallback", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(
+      {
+        ...requestParams,
+        model: "anthropic/claude-sonnet-4.6",
+        fallbackModel: "deepseek/deepseek-v4.1-flash-1214",
+      },
+      logger,
+    )
+
+    expect(getSentProviders(stub)).toEqual([
+      { model: "anthropic/claude-sonnet-4.6", provider: null },
+      { model: "anthropic/claude-sonnet-4.6", provider: null },
+      { model: "deepseek/deepseek-v4.1-flash-1214", provider: { dataCollection: "deny" } },
+    ])
+  })
+
+  it("refuses providers that collect data on every attempt when the two default models swap places", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(
+      {
+        ...requestParams,
+        model: "deepseek/deepseek-v4.1-flash-1214",
+        fallbackModel: "z-ai/glm-5.3-flash",
+      },
+      logger,
+    )
+
+    expect(getSentProviders(stub)).toEqual([
+      { model: "deepseek/deepseek-v4.1-flash-1214", provider: { dataCollection: "deny" } },
+      { model: "deepseek/deepseek-v4.1-flash-1214", provider: { dataCollection: "deny" } },
+      { model: "z-ai/glm-5.3-flash", provider: { dataCollection: "deny" } },
     ])
   })
 
@@ -3091,6 +3184,7 @@ describe("requestReview through the real Agent SDK", () => {
         instructions: "system prompt",
         input: "user prompt",
         max_output_tokens: 128_000,
+        provider: { data_collection: "deny" },
         text: {
           format: {
             type: "json_schema",
@@ -3119,6 +3213,7 @@ describe("requestReview through the real Agent SDK", () => {
         input: splitPhaseInput,
         session_id: "review-session",
         max_output_tokens: 128_000,
+        provider: { data_collection: "deny" },
         text: {
           format: {
             type: "json_schema",

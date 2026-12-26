@@ -256,10 +256,57 @@ describe("parseConfig", () => {
     )
   })
 
-  it("falls back to anthropic/claude-sonnet-4.6 for an empty model", () => {
-    const config = parseConfig(makeRawInputs({ model: "" }))
+  it("falls back to GLM 5.3 Flash with the DeepSeek fallback when model and fallback_model are empty", () => {
+    const { model, fallbackModel } = parseConfig(makeRawInputs({ model: "", fallbackModel: "" }))
 
-    expect(config.model).toBe("anthropic/claude-sonnet-4.6")
+    expect({ model, fallbackModel }).toEqual({
+      model: "z-ai/glm-5.3-flash",
+      fallbackModel: "deepseek/deepseek-v4.1-flash-1214",
+    })
+  })
+
+  it.each([
+    "z-ai/glm-5.3-flash",
+    "z-ai/glm-5.3-flash:online",
+    "z-ai/glm-5.3-flash:floor",
+    "z-ai/glm-5.3-flash:nitro",
+    "z-ai/glm-5.3-flash:exacto",
+    "z-ai/glm-5.3-flash:online:floor",
+    "Z-AI/GLM-5.3-Flash",
+  ])("gives the default model %s the default fallback for an empty fallback_model", (model) => {
+    const config = parseConfig(makeRawInputs({ model, fallbackModel: "" }))
+
+    expect(config.fallbackModel).toBe("deepseek/deepseek-v4.1-flash-1214")
+  })
+
+  it.each([
+    "anthropic/claude-sonnet-4.6",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "z-ai/glm-5.3",
+    "z-ai/glm-5.3-flash:tee",
+    "z-ai/glm-5.3-flash:batch",
+    "z-ai/glm-5.3-flash:tee:online",
+  ])("gives another model, %s, no fallback for an empty fallback_model", (model) => {
+    const config = parseConfig(makeRawInputs({ model, fallbackModel: "" }))
+
+    expect(config.fallbackModel).toBeNull()
+  })
+
+  it.each([
+    { label: "the default model", model: "" },
+    { label: "another model", model: "anthropic/claude-sonnet-4.6" },
+  ])("reads fallback_model none as no fallback behind $label", ({ model }) => {
+    const config = parseConfig(makeRawInputs({ model, fallbackModel: "none" }))
+
+    expect(config.fallbackModel).toBeNull()
+  })
+
+  it("keeps a named fallback behind the default model", () => {
+    const config = parseConfig(
+      makeRawInputs({ model: "", fallbackModel: "anthropic/claude-sonnet-4.6" }),
+    )
+
+    expect(config.fallbackModel).toBe("anthropic/claude-sonnet-4.6")
   })
 
   it("falls back to 900 for an empty request_timeout_seconds", () => {
