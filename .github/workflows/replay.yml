@@ -10,6 +10,10 @@ on:
         description: "JSON array of { name, inputs }; inputs must set model and phases"
         required: true
         type: string
+      case_ids:
+        description: Comma-separated ids of the cases to replay. Empty = every case
+        required: false
+        type: string
       max_cost_usd:
         description: Start no new case once this many dollars are recorded
         required: true
@@ -53,10 +57,12 @@ jobs:
         timeout-minutes: 200
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_KEY }}
+          CASE_IDS: ${{ inputs.case_ids }}
           MAX_COST_USD: ${{ inputs.max_cost_usd }}
         run: |
           npm run replay -- \
             --cases "$RUNNER_TEMP/cases.json" \
+            --case-ids "$CASE_IDS" \
             --configurations "$RUNNER_TEMP/configurations.json" \
             --max-cost-usd "$MAX_COST_USD" \
             --out replay-results

@@ -2,7 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished } from "vitest"
-import { readCaseFile, readConfigurations, readSavedRun, type CaseResult } from "../replay-files.js"
+import {
+  readCaseFile,
+  readConfigurations,
+  readSavedRun,
+  selectCases,
+  type CaseFile,
+  type CaseResult,
+  type ReviewCase,
+} from "../replay-files.js"
 
 const writeTextFile = (text: string): string => {
   const folder = mkdtempSync(join(tmpdir(), "umm-actually-replay-files-"))
@@ -14,24 +22,71 @@ const writeTextFile = (text: string): string => {
 
 const writeJsonFile = (value: unknown): string => writeTextFile(JSON.stringify(value))
 
+const makeCase = (id: string): ReviewCase => ({
+  id,
+  repositoryUrl: "https://example.com/repository.git",
+  prNumber: 1,
+  title: "Title",
+  body: null,
+  headRef: "feature",
+  baseRef: "main",
+  headSha: "a".repeat(40),
+  baseSha: "b".repeat(40),
+})
+
 describe("readCaseFile", () => {
   it("refuses two cases with one id, which would overwrite each other's results", () => {
-    const reviewCase = {
-      id: "case-01",
-      repositoryUrl: "https://example.com/repository.git",
-      prNumber: 1,
-      title: "Title",
-      body: null,
-      headRef: "feature",
-      baseRef: "main",
-      headSha: "a".repeat(40),
-      baseSha: "b".repeat(40),
-    }
+    const reviewCase = makeCase("case-01")
     const path = writeJsonFile({ inputs: {}, cases: [reviewCase, reviewCase] })
 
     expect(() => readCaseFile(path)).toThrow(
       new Error(`${path} is not in the expected format:\n✖ two cases share an id\n  → at cases`),
     )
+  })
+})
+
+describe("selectCases", () => {
+  const caseFile: CaseFile = {
+    inputs: { contextBudgetTokens: "200000" },
+    cases: [makeCase("case-01"), makeCase("case-02"), makeCase("case-03")],
+  }
+
+  it.each([
+    { label: "ids in another order", caseIdList: "case-03,case-01" },
+    { label: "spaces around the ids", caseIdList: " case-01 , case-03 " },
+    { label: "an id named twice", caseIdList: "case-01,case-03,case-01" },
+  ])("keeps the named cases once each, in the file's order, given $label", ({ caseIdList }) => {
+    expect(selectCases(caseFile, caseIdList)).toEqual({
+      inputs: { contextBudgetTokens: "200000" },
+      cases: [makeCase("case-01"), makeCase("case-03")],
+    })
+  })
+
+  it.each([
+    { label: "an empty list", caseIdList: "" },
+    { label: "a list of spaces", caseIdList: "  " },
+  ])("keeps every case given $label", ({ caseIdList }) => {
+    expect(selectCases(caseFile, caseIdList)).toEqual(caseFile)
+  })
+
+  it.each([
+    {
+      label: "an unknown id",
+      caseIdList: "case-01,case-99",
+      message: 'no case named "case-99"; the case file holds case-01, case-02, case-03',
+    },
+    {
+      label: "two unknown ids",
+      caseIdList: "case-98,case-02,case-99",
+      message: 'no case named "case-98", "case-99"; the case file holds case-01, case-02, case-03',
+    },
+    {
+      label: "a stray comma",
+      caseIdList: "case-01,",
+      message: 'no case named ""; the case file holds case-01, case-02, case-03',
+    },
+  ])("refuses $label, which would replay another set than the one asked for", (testCase) => {
+    expect(() => selectCases(caseFile, testCase.caseIdList)).toThrow(new Error(testCase.message))
   })
 })
 
