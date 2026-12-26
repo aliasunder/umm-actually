@@ -205,12 +205,10 @@ jobs:
           git tag -f "$RELEASE_TAG"
           git push origin "$RELEASE_TAG" --force
 
-      # A resumed release runs this too: the run that pinned the tag may have
-      # stopped before it moved the major tag. Pushing an unmoved tag is a no-op.
-      # Resuming an older release must not move the major tag back, so only the
-      # newest release tag of its major version moves it.
+      # Has no condition, because the run that pinned the tag may have stopped
+      # before this step. Pushing an unmoved tag is a no-op, and resuming an older
+      # release leaves the major tag on the newest one.
       - name: Force-move floating major tag
-        if: needs.gate.outputs.release-exists == 'false'
         run: |
           MAJOR="${RELEASE_TAG%%.*}"
           NEWEST_TAG="$(git tag --list "${MAJOR}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
