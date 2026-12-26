@@ -15,7 +15,7 @@ inputs:
   model:
     description: OpenRouter model slug exactly as listed on openrouter.ai/models
     required: false
-    default: anthropic/claude-sonnet-4-6
+    default: anthropic/claude-sonnet-4.6
   fallback_model:
     description: Model tried after the primary model's attempts fail (up to two per model). A timed-out primary attempt moves to this model immediately, without retrying the primary. Auth and credit errors (HTTP 401/402/403) stop the review without trying it. Empty = no fallback
     required: false

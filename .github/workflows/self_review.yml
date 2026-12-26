@@ -91,7 +91,7 @@ jobs:
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
           # Full OpenRouter slug as listed on openrouter.ai/models — no
           # "openrouter/" prefix, e.g. deepseek/deepseek-v4-pro
-          model: ${{ vars.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4-6' }}
+          model: ${{ vars.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4.6' }}
           # Same slug format; tried after the primary model's attempts fail
           # (never on an auth or credit error). Empty = no fallback
           fallback_model: ${{ vars.UMM_FALLBACK_MODEL }}
