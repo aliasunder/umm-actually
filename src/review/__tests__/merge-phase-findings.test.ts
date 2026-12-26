@@ -35,7 +35,51 @@ describe("mergePhaseFindings", () => {
     })
   })
 
-  it("keeps the earlier phase's finding on an equal-severity overlap", () => {
+  it("keeps the higher confidence on an equal-severity overlap, even from a later phase", () => {
+    const unsureEarlierFinding = makeFinding({
+      line: 10,
+      confidence: "medium",
+      title: "Earlier phase",
+    })
+    const confidentLaterFinding = makeFinding({
+      line: 10,
+      category: "subtle_bugs",
+      confidence: "high",
+      title: "Later phase",
+    })
+
+    const merged = mergePhaseFindings([[unsureEarlierFinding], [confidentLaterFinding]])
+
+    expect(merged).toEqual({
+      findings: [confidentLaterFinding],
+      duplicatesAcrossPhases: 1,
+    })
+  })
+
+  it("keeps the higher severity over a higher confidence", () => {
+    const severeUnsureFinding = makeFinding({
+      line: 10,
+      severity: "high",
+      confidence: "low",
+      title: "Earlier phase",
+    })
+    const mildConfidentFinding = makeFinding({
+      line: 10,
+      category: "subtle_bugs",
+      severity: "medium",
+      confidence: "high",
+      title: "Later phase",
+    })
+
+    const merged = mergePhaseFindings([[severeUnsureFinding], [mildConfidentFinding]])
+
+    expect(merged).toEqual({
+      findings: [severeUnsureFinding],
+      duplicatesAcrossPhases: 1,
+    })
+  })
+
+  it("keeps the earlier phase's finding when severity and confidence both match", () => {
     const earlierFinding = {
       ...makeFinding({ line: 10, title: "Earlier phase" }),
       modelUsed: "model/earlier",

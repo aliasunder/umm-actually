@@ -46,6 +46,26 @@ describe("selectFindings", () => {
     })
   })
 
+  it("keeps the higher-confidence finding when same-category findings overlap at equal severity", () => {
+    // The line order favors the unsure finding, so only confidence can put
+    // the other one first
+    const unsureRange = makeFinding({ confidence: "low", line: 140, end_line: 150 })
+    const confidentDuplicate = makeFinding({ confidence: "high", line: 145 })
+
+    const result = selectFindings({
+      findings: [unsureRange, confidentDuplicate],
+      severityThreshold: "low",
+      maxFindings: undefined,
+    })
+
+    expect(result).toEqual({
+      selected: [confidentDuplicate],
+      droppedBelowThreshold: 0,
+      droppedAsOverlapping: 1,
+      droppedByCap: [],
+    })
+  })
+
   it("deduplicates overlapping line ranges of the same category", () => {
     const rangeFinding = makeFinding({
       line: 140,
@@ -137,32 +157,86 @@ describe("selectFindings", () => {
     })
   })
 
-  it("sorts by severity descending, then file, then line", () => {
+  it("sorts by severity descending, then file, then line when confidence matches", () => {
     const lowEarly = makeFinding({ severity: "low", file: "a.ts", line: 1 })
     const criticalLate = makeFinding({
       severity: "critical",
       file: "z.ts",
       line: 900,
     })
-    const mediumOtherFile = makeFinding({
+    const mediumFirstFile = makeFinding({
+      severity: "medium",
+      file: "a.ts",
+      line: 90,
+    })
+    const mediumSecondFileEarly = makeFinding({
       severity: "medium",
       file: "b.ts",
       line: 5,
     })
-    const mediumSameFileLater = makeFinding({
+    const mediumSecondFileLate = makeFinding({
       severity: "medium",
       file: "b.ts",
       line: 50,
     })
 
     const result = selectFindings({
-      findings: [lowEarly, mediumSameFileLater, criticalLate, mediumOtherFile],
+      findings: [
+        lowEarly,
+        mediumSecondFileLate,
+        criticalLate,
+        mediumSecondFileEarly,
+        mediumFirstFile,
+      ],
       severityThreshold: "low",
       maxFindings: undefined,
     })
 
     expect(result).toEqual({
-      selected: [criticalLate, mediumOtherFile, mediumSameFileLater, lowEarly],
+      selected: [
+        criticalLate,
+        mediumFirstFile,
+        mediumSecondFileEarly,
+        mediumSecondFileLate,
+        lowEarly,
+      ],
+      droppedBelowThreshold: 0,
+      droppedAsOverlapping: 0,
+      droppedByCap: [],
+    })
+  })
+
+  it("sorts by confidence descending within one severity, before file and line", () => {
+    const lowConfidence = makeFinding({ confidence: "low", file: "a.ts", line: 1 })
+    const mediumConfidence = makeFinding({ confidence: "medium", file: "b.ts", line: 1 })
+    const highConfidence = makeFinding({ confidence: "high", file: "c.ts", line: 1 })
+
+    const result = selectFindings({
+      findings: [lowConfidence, mediumConfidence, highConfidence],
+      severityThreshold: "low",
+      maxFindings: undefined,
+    })
+
+    expect(result).toEqual({
+      selected: [highConfidence, mediumConfidence, lowConfidence],
+      droppedBelowThreshold: 0,
+      droppedAsOverlapping: 0,
+      droppedByCap: [],
+    })
+  })
+
+  it("sorts a higher severity first even when its confidence is lower", () => {
+    const mildConfident = makeFinding({ severity: "medium", confidence: "high", line: 1 })
+    const severeUnsure = makeFinding({ severity: "high", confidence: "low", line: 10 })
+
+    const result = selectFindings({
+      findings: [mildConfident, severeUnsure],
+      severityThreshold: "low",
+      maxFindings: undefined,
+    })
+
+    expect(result).toEqual({
+      selected: [severeUnsure, mildConfident],
       droppedBelowThreshold: 0,
       droppedAsOverlapping: 0,
       droppedByCap: [],
@@ -213,6 +287,24 @@ describe("selectFindings", () => {
       droppedBelowThreshold: 0,
       droppedAsOverlapping: 0,
       droppedByCap: [lowFinding],
+    })
+  })
+
+  it("caps the less confident finding first at equal severity", () => {
+    const unsureFinding = makeFinding({ confidence: "medium", line: 1 })
+    const confidentFinding = makeFinding({ confidence: "high", line: 10 })
+
+    const result = selectFindings({
+      findings: [unsureFinding, confidentFinding],
+      severityThreshold: "low",
+      maxFindings: 1,
+    })
+
+    expect(result).toEqual({
+      selected: [confidentFinding],
+      droppedBelowThreshold: 0,
+      droppedAsOverlapping: 0,
+      droppedByCap: [unsureFinding],
     })
   })
 

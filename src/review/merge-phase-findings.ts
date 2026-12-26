@@ -1,6 +1,5 @@
 import type { Finding } from "./finding.js"
-import { SEVERITY_RANK } from "./finding.js"
-import { rangesOverlap } from "./select-findings.js"
+import { compareBySeverityThenConfidence, rangesOverlap } from "./finding.js"
 
 export type MergedPhaseFindings<FindingType extends Finding> = {
   findings: FindingType[]
@@ -28,16 +27,19 @@ const isCrossPhaseDuplicate = <FindingType extends Finding>(
 }
 
 const outranks = (candidate: Finding, kept: Finding): boolean =>
-  SEVERITY_RANK[candidate.severity] > SEVERITY_RANK[kept.severity]
+  compareBySeverityThenConfidence(candidate, kept) < 0
 
 /**
  * Collapses findings that different phases reported on overlapping lines of
- * the same file, keeping the higher severity; on a tie the earlier phase
- * wins. Input is in phase order (stage order, then phase order within a
- * stage); output preserves it, with a replacement taking the position of the
- * first finding it outranked. A candidate may overlap several kept findings
- * (a range spanning two earlier single-line findings): it must outrank all
- * of them to be kept, and then every one of them goes.
+ * the same file.
+ * - The higher severity is kept, then the higher confidence. When both match,
+ *   the earlier phase wins.
+ * - Input is in phase order (stage order, then phase order within a stage),
+ *   and output preserves it: a replacement takes the position of the first
+ *   finding it outranked.
+ * - A candidate may overlap several kept findings (a range spanning two
+ *   earlier single-line findings). It must outrank all of them to be kept,
+ *   and then every one of them goes.
  */
 export const mergePhaseFindings = <FindingType extends Finding>(
   findingsByPhase: FindingType[][],

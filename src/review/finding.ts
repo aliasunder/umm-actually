@@ -41,12 +41,38 @@ export const SEVERITY_RANK: Record<FindingSeverity, number> = {
   low: 0,
 }
 
-/**
- * Wire format is snake_case — this is the JSON shape the LLM emits.
- * strictObject + nullable-instead-of-optional keeps the derived JSON schema
- * compatible with strict structured-output mode (every key required,
- * additionalProperties: false).
- */
+const CONFIDENCE_RANK: Record<FindingConfidence, number> = {
+  high: 2,
+  medium: 1,
+  low: 0,
+}
+
+/** Returns a negative number when `first` ranks higher, as a sort comparator
+ *  needs, and zero when severity and confidence both match. */
+export const compareBySeverityThenConfidence = (first: Finding, second: Finding): number => {
+  const severityDifference = SEVERITY_RANK[second.severity] - SEVERITY_RANK[first.severity]
+
+  if (severityDifference !== 0) return severityDifference
+  return CONFIDENCE_RANK[second.confidence] - CONFIDENCE_RANK[first.confidence]
+}
+
+// The model can emit an inverted range (end_line before line); order the ends
+// so an inverted range can't slip past the overlap check and post a duplicate.
+// comment-mapping independently degrades the same case to a single-line comment.
+const lineRange = (finding: Finding): { start: number; end: number } => {
+  const endLine = finding.end_line ?? finding.line
+  return {
+    start: Math.min(finding.line, endLine),
+    end: Math.max(finding.line, endLine),
+  }
+}
+
+export const rangesOverlap = (first: Finding, second: Finding): boolean => {
+  const firstRange = lineRange(first)
+  const secondRange = lineRange(second)
+  return firstRange.start <= secondRange.end && secondRange.start <= firstRange.end
+}
+
 /** The file path is interpolated into an HTML-comment anchor
  *  (`<!-- umm-actually:file:category:line -->`): a `-->` would close the
  *  comment early and inject model-controlled content into the rendered
@@ -55,6 +81,12 @@ export const SEVERITY_RANK: Record<FindingSeverity, number> = {
  *  JSON schema sent to OpenRouter (provider pattern support varies). */
 const isSafeFilePath = (file: string): boolean => !file.includes("-->") && !/[\r\n]/.test(file)
 
+/**
+ * Wire format is snake_case — this is the JSON shape the LLM emits.
+ * strictObject + nullable-instead-of-optional keeps the derived JSON schema
+ * compatible with strict structured-output mode (every key required,
+ * additionalProperties: false).
+ */
 const findingSchema = z.strictObject({
   file: z.string().min(1).refine(isSafeFilePath, 'file must be a single-line path without "-->"'),
   line: z.int().positive(),

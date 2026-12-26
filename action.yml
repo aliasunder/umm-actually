@@ -29,11 +29,11 @@ inputs:
     required: false
     default: "1500"
   max_findings:
-    description: Cap on posted findings, highest severity first. Empty = uncapped (all validated findings post)
+    description: Cap on posted findings, highest severity first, then highest confidence. Empty = uncapped (all validated findings post)
     required: false
     default: ""
   severity_threshold:
-    description: "Minimum severity to post: low | medium | high | critical"
+    description: "Minimum severity to post: low | medium | high | critical. The model is asked to label a severe problem `medium` when the text it was given does not prove it, so a threshold of `high` or `critical` leaves that finding out. Empty = `low`"
     required: false
     default: low
   conventions_file:
@@ -45,7 +45,7 @@ inputs:
     required: false
     default: "8000"
   phases:
-    description: "How the review dimensions are split across model calls: `combined` (one call carrying every dimension), `parallel` (three focused calls that each read deeper and run side by side, so the review takes about as long as its slowest call), or `sequential` (the same three calls in order, each seeing the earlier calls' findings). `parallel` and `sequential` send roughly triple the prompt tokens. Most of the prompt is the same in each call, so a provider that caches prompts automatically can bill the repeated part at its lower cache-read price. When two calls report findings on overlapping lines of the same file, only the higher-severity finding is kept. Empty = `combined`"
+    description: "How the review dimensions are split across model calls: `combined` (one call carrying every dimension), `parallel` (three focused calls that each read deeper and run side by side, so the review takes about as long as its slowest call), or `sequential` (the same three calls in order, each seeing the earlier calls' findings). `parallel` and `sequential` send roughly triple the prompt tokens. Most of the prompt is the same in each call, so a provider that caches prompts automatically can bill the repeated part at its lower cache-read price. When two calls report findings on overlapping lines of the same file, only the finding with the higher severity is kept, or the higher confidence when their severities match. Empty = `combined`"
     required: false
     default: combined
   context_budget_tokens:
