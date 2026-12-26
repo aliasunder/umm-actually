@@ -34,17 +34,19 @@ and the data retention terms of the companies that host your model.
 
 ### The default models and their hosts
 
-Unless you set another `model`, the content goes to `z-ai/glm-5.3-flash`, and to
-`deepseek/deepseek-v4.1-flash-1214` when the first gives no usable review. The
-same holds when you name the first one yourself, with or without a
+When `model` is empty or `z-ai/glm-5.3-flash`, with or without a
 [routing suffix](https://openrouter.ai/docs/guides/routing/model-variants/overview)
-such as `:online`. Set `fallback_model` to `none` to rule out the second.
+such as `:online`, the content goes to that model. If it gives no usable review,
+the content also goes to `deepseek/deepseek-v4.1-flash-1214`, unless you set
+`fallback_model` to another model or to `none`. With any other `model`, a second
+one receives the content only if you name it in `fallback_model`.
 
 [Many companies host](https://openrouter.ai/z-ai/glm-5.3-flash/providers) these
-two models, and OpenRouter picks one for each request. The action asks it for
-hosts that [do not collect user data](https://openrouter.ai/docs/guides/routing/provider-selection).
+two models, and OpenRouter picks one for each request. The action tells it to use
+only hosts that [do not collect user data](https://openrouter.ai/docs/guides/routing/provider-selection).
 For any other model, only your [OpenRouter privacy settings](https://openrouter.ai/settings/privacy)
-limit the hosts. Neither limit covers the web search of an `:online` slug.
+limit the hosts. Neither that rule nor your privacy settings cover the web search
+of an `:online` slug.
 
 ## Untrusted input
 

@@ -17,7 +17,7 @@ inputs:
     required: false
     default: z-ai/glm-5.3-flash
   fallback_model:
-    description: Model tried after the primary model's attempts fail (up to two per model). A timed-out primary attempt moves to this model immediately, without retrying the primary. Auth and credit errors (HTTP 401/402/403) stop the review without trying it. `none` = no fallback. Empty = `deepseek/deepseek-v4.1-flash-1214` when `model` is the default one (also with a routing suffix such as `:online`), otherwise no fallback
+    description: Model tried after the primary model's attempts fail (up to two per model). A timed-out primary attempt moves to this model immediately, without retrying the primary. Auth and credit errors (HTTP 401/402/403) stop the review without trying it. `none` = no fallback. Empty = `deepseek/deepseek-v4.1-flash-1214` when `model` is empty or `z-ai/glm-5.3-flash`, with or without a routing suffix such as `:online`; otherwise no fallback
     required: false
     default: ""
   request_timeout_seconds:
