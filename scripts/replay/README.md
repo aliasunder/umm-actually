@@ -40,7 +40,9 @@ configuration and a call that timed out records no cost.
   branch and download its `replay-results` artifact. The workflow has no claims,
   so compare its run folders on your machine.
 
-To compare a prompt change, replay the same inputs on both versions:
+To compare a prompt change, replay the same inputs on both versions. Start steps 1
+and 2 together, each in its own checkout or workflow run, because the same prompts
+can find more or less at another time.
 
 1. On `main`, run the replay with a configuration named `before` and
    `--out ~/umm-replay/main`.
@@ -53,10 +55,7 @@ To compare a prompt change, replay the same inputs on both versions:
      --results ~/umm-replay/main/before-run-1 --results ~/umm-replay/branch/after-run-1
    ```
 
-Start steps 1 and 2 together, each in its own checkout or workflow run. The same
-prompts can find more or less at another time, by as much as a real change does.
-
-### A short replay
+## A short replay
 
 A few cases run several times cost less than the whole set, and can still show a
 large loss.
