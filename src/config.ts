@@ -37,20 +37,12 @@ const oneOfOrDefault = <Option extends string>(
   options: ReadonlyArray<Option>,
   defaultOption: NoInfer<Option>,
 ) => {
-  return z.string().transform((value, ctx) => {
-    if (!value) return defaultOption
-
-    const matchedOption = options.find((option) => option === value)
-
-    if (!matchedOption) {
-      ctx.addIssue({
-        code: "custom",
-        message: `"${value}" is not one of ${options.join(" | ")}`,
-      })
-      return z.NEVER
-    }
-    return matchedOption
-  })
+  return z.preprocess(
+    (value) => value || defaultOption,
+    z.enum(options, {
+      error: ({ input }) => `"${String(input)}" is not one of ${options.join(" | ")}`,
+    }),
+  )
 }
 
 /** Ceiling that keeps seconds × 1000 within the 2^31−1 ms timer cap.
