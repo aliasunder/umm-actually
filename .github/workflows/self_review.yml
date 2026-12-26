@@ -91,11 +91,11 @@ jobs:
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
           # Full OpenRouter slug as listed on openrouter.ai/models — no
           # "openrouter/" prefix, e.g. deepseek/deepseek-v4-pro
-          model: ${{ vars.OPENROUTER_MODEL || 'z-ai/glm-5.3-flash' }}
+          model: ""
           # Same slug format; tried after the primary model's attempts fail
           # (never on an auth or credit error). none = no fallback. Empty =
           # a DeepSeek model when model is the default one, otherwise no fallback
-          fallback_model: ${{ vars.UMM_FALLBACK_MODEL }}
+          fallback_model: ""
           # Per-attempt cap on a single model request; a timed-out attempt
           # moves to the fallback model if there is one. Empty = 900
           request_timeout_seconds: ${{ vars.UMM_REQUEST_TIMEOUT_SECONDS }}
