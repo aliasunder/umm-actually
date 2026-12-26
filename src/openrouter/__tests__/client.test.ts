@@ -1597,7 +1597,7 @@ describe("requestReview", () => {
     ])
   })
 
-  it("starts a new session for each model's retry and none for its first attempt", async () => {
+  it("starts a new session for each model's retry in a combined review and none for its first attempt", async () => {
     const stub = makeClientStubs({
       modelResults: [
         { value: invalidJsonResult },
@@ -3134,7 +3134,7 @@ describe("requestReview through the real Agent SDK", () => {
     ])
   })
 
-  it("sends the retry's session id on the wire and none with the first attempt", async () => {
+  it("sends the session id of a combined review's retry on the wire and none with its first attempt", async () => {
     const realSdk = makeRealSdkAgent([
       makeStreamedWireResponse(makeEmptyOutputPayload()),
       makeStreamedWireResponse(parseAcceptedPayload()),
