@@ -153,8 +153,8 @@ const diffExcludePathsInput = z.string().transform((value, ctx) => {
 
 const configSchema = z.object({
   githubToken: z.string().min(1, "a value is required"),
-  // Refused here so that no later request error can repeat a mis-pasted key.
-  // The message leaves the value out for the same reason
+  // Whitespace inside means a mis-pasted key. The message leaves the value out,
+  // because it is a secret. An empty key passes the pattern and fails min(1)
   openrouterApiKey: z
     .string()
     .min(1, "a value is required")
@@ -166,6 +166,7 @@ const configSchema = z.object({
   reviewTimeoutSeconds: timerSafeSeconds(1500),
   maxFindings: optionalPositiveInteger,
   severityThreshold: oneOfOrDefault(FINDING_SEVERITIES, "low"),
+  // "/" and "." name no file. They stay in, and the workspace reader refuses them
   conventionsFile: z.string().transform((value) => {
     return value ? normalizeWorkspacePath(value) : "AGENTS.md"
   }),
@@ -255,6 +256,7 @@ const isConfigKey = (key: PropertyKey | undefined): key is keyof ActionConfig =>
 const describeInputIssue = ({ path, message }: z.core.$ZodIssue): string => {
   const configKey = path[0]
 
+  // Every check belongs to one config key, but Zod's type allows an issue without a path
   return isConfigKey(configKey) ? `${ACTION_INPUT_NAMES[configKey]}: ${message}` : message
 }
 

@@ -40,6 +40,7 @@ export type ReviewPhase = {
   pass: ReviewPass | null
 }
 
+/** Each mode names a layout in the table above, not a phase. */
 export const PHASE_MODES = ["combined", "parallel", "sequential"] as const
 export type PhaseMode = (typeof PHASE_MODES)[number]
 
