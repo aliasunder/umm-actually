@@ -75,10 +75,10 @@ The `--out` folder holds one folder per run, named
 `comparison.md`. That file has a table of the runs, a verdict under "Changes"
 when claims were passed, and what each run found by phase, severity and case.
 
-- **Read the counts before the verdict.** Claims, findings and times leave out a
-  case that any run did not finish. The verdict also leaves out a run that has no
-  partner on the other side.
-- **Judge the unjudged findings first,** on both sides, against the code at the
+- **Read the table of the runs before the verdict.** Claims, findings and times
+  leave out a case that any run did not finish. The verdict also leaves out a run
+  that has no partner on the other side.
+- **Then judge the unjudged findings,** on both sides, against the code at the
   reviewed commit. Record each, then compare the run folders again.
   - If it repeats a known claim, add its title and description to that claim's
     `otherWordings`.
