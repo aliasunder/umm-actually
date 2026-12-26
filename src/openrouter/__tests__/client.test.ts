@@ -36,8 +36,9 @@ const schemaMismatchWirePayload = readJsonFixture("openrouter.responses-schema-m
 const overflowErrorBody = readJsonFixture("openrouter.responses-overflow-body.json")
 const badKeyErrorBody = readJsonFixture("openrouter.responses-bad-key-body.json")
 
-/** The generation id and usage the accepted wire payload carries. */
+/** The generation id, reasoning count and usage the accepted wire payload carries. */
 const ACCEPTED_GENERATION_ID = "gen-1794440085-n7DSIWy7fBrBUcqMEvla"
+const ACCEPTED_GENERATION = { generationId: ACCEPTED_GENERATION_ID, reasoningTokens: 17 }
 const ACCEPTED_USAGE = {
   promptTokens: 54,
   cachedPromptTokens: 0,
@@ -164,6 +165,23 @@ const makeReviewResult = (review: ReviewResponse): ModelCallResult => ({
   ...acceptedResult,
   text: JSON.stringify(review),
 })
+
+/** The accepted payload with the given reasoning token count, answered by the
+ *  given model. */
+const makeReasoningCountPayload = ({
+  reasoningTokens,
+  model = "z-ai/glm-5.3-flash",
+}: {
+  reasoningTokens: number
+  model?: string
+}): z.infer<typeof acceptedPayloadSchema> => {
+  const { usage, ...payload } = parseAcceptedPayload()
+  return {
+    ...payload,
+    model,
+    usage: { ...usage, output_tokens_details: { reasoning_tokens: reasoningTokens } },
+  }
+}
 
 /** The accepted payload with only its reasoning item, so the SDK extracts no text. */
 const makeReasoningOnlyPayload = (): z.infer<typeof acceptedPayloadSchema> => {
@@ -351,6 +369,20 @@ const sentCeilings = (stub: {
   return stub.modelCalls.map(({ request }) => ({
     model: request.model,
     maxOutputTokens: request.maxOutputTokens,
+  }))
+}
+
+/** A UUID as `randomUUID()` writes it, in lowercase. */
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** The model and session id of every review request sent, in order. The id is
+ *  null for a request that carries none. */
+const getSentSessions = (stub: {
+  modelCalls: { request: ReviewRequest }[]
+}): { model: string; sessionId: string | null }[] => {
+  return stub.modelCalls.map(({ request }) => ({
+    model: request.model,
+    sessionId: request.sessionId ?? null,
   }))
 }
 
@@ -660,7 +692,7 @@ describe("requestReview", () => {
         data: {
           model: "openrouter/auto",
           routedModel: "z-ai/glm-5.3-flash",
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
           totalAttemptCount: 1,
         },
       },
@@ -829,7 +861,189 @@ describe("requestReview", () => {
     })
   })
 
-  it("records the SDK's empty-output rejection as a billed empty_content attempt and logs its generation id", async () => {
+  it.each([0, 1])(
+    "records a GLM 5.3 Flash review with a reasoning count of %i as no_reasoning, then retries",
+    async (reasoningTokens) => {
+      const stub = makeClientStubs({
+        modelResults: [
+          { value: toModelCallResult(makeReasoningCountPayload({ reasoningTokens })) },
+          { value: acceptedResult },
+        ],
+      })
+      const { client, logger } = makeClient(stub)
+
+      const result = await client.requestReview(requestParams, logger)
+
+      expect(result).toEqual({
+        review: acceptedReview,
+        modelUsed: "z-ai/glm-5.3-flash",
+        attempts: [
+          {
+            model: "z-ai/glm-5.3-flash",
+            outcome: "no_reasoning",
+            ...ACCEPTED_USAGE,
+            durationMs: STUB_CALL_DURATION_MS,
+            errorSummary: `the provider reported a reasoning token count of ${reasoningTokens}`,
+          },
+          {
+            model: "z-ai/glm-5.3-flash",
+            outcome: "accepted",
+            ...ACCEPTED_USAGE,
+            durationMs: STUB_CALL_DURATION_MS,
+            errorSummary: null,
+          },
+        ],
+      })
+      expect(logsWithMessage(logger, "review attempt failed")).toEqual([
+        {
+          level: "warn",
+          message: "review attempt failed",
+          data: {
+            model: "z-ai/glm-5.3-flash",
+            modelAttemptNumber: 1,
+            outcome: "no_reasoning",
+            errorSummary: `the provider reported a reasoning token count of ${reasoningTokens}`,
+            generationId: ACCEPTED_GENERATION_ID,
+            reasoningTokens,
+          },
+        },
+      ])
+    },
+  )
+
+  it("rejects a GLM 5.3 Flash review without reasoning even when it has findings", async () => {
+    const unreasonedReview = {
+      ...toModelCallResult(makeReasoningCountPayload({ reasoningTokens: 0 })),
+      text: JSON.stringify({ analysis: "a.ts: one finding below.", findings: [makeFinding()] }),
+    }
+    const stub = makeClientStubs({
+      modelResults: [{ value: unreasonedReview }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.review).toEqual(acceptedReview)
+    expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["no_reasoning", "accepted"])
+  })
+
+  it.each([
+    { requestedModel: "openrouter/auto", routedModel: "z-ai/glm-5.3-flash" },
+    { requestedModel: "z-ai/glm-5.3-flash:tee", routedModel: "z-ai/glm-5.3-flash:tee" },
+  ])(
+    "rejects a review without reasoning that $routedModel wrote for a request to $requestedModel",
+    async ({ requestedModel, routedModel }) => {
+      const unreasonedPayload = makeReasoningCountPayload({
+        reasoningTokens: 0,
+        model: routedModel,
+      })
+      const stub = makeClientStubs({
+        modelResults: [{ value: toModelCallResult(unreasonedPayload) }, { value: acceptedResult }],
+      })
+      const { client, logger } = makeClient(stub)
+
+      const result = await client.requestReview({ ...requestParams, model: requestedModel }, logger)
+
+      expect(result.attempts.map(({ model, outcome }) => ({ model, outcome }))).toEqual([
+        { model: requestedModel, outcome: "no_reasoning" },
+        { model: requestedModel, outcome: "accepted" },
+      ])
+    },
+  )
+
+  it.each([
+    {
+      label: "a GLM 5.3 Flash review with a reasoning count of 2",
+      payload: { reasoningTokens: 2 },
+    },
+    {
+      label: "another model's review with a reasoning count of 0",
+      payload: { reasoningTokens: 0, model: "anthropic/claude-sonnet-4.6" },
+    },
+  ])("accepts $label on the first attempt", async ({ payload }) => {
+    const answer = toModelCallResult(makeReasoningCountPayload(payload))
+    const stub = makeClientStubs({ modelResults: [{ value: answer }] })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result).toEqual({
+      review: acceptedReview,
+      modelUsed: answer.response.model,
+      attempts: [
+        {
+          model: "z-ai/glm-5.3-flash",
+          outcome: "accepted",
+          ...ACCEPTED_USAGE,
+          durationMs: STUB_CALL_DURATION_MS,
+          errorSummary: null,
+        },
+      ],
+    })
+  })
+
+  it("records a blank review without reasoning as empty_content", async () => {
+    const blankReview = {
+      ...toModelCallResult(makeReasoningCountPayload({ reasoningTokens: 0 })),
+      text: JSON.stringify({ analysis: "", findings: [] }),
+    }
+    const stub = makeClientStubs({
+      modelResults: [{ value: blankReview }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["empty_content", "accepted"])
+  })
+
+  it("records no_reasoning, not response_incomplete, for a whole review whose response reports itself incomplete", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        {
+          value: makeIncompleteResult({
+            payload: makeReasoningCountPayload({ reasoningTokens: 0 }),
+            incompleteDetails: { reason: "max_output_tokens" },
+          }),
+        },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts.map((attempt) => attempt.outcome)).toEqual(["no_reasoning", "accepted"])
+  })
+
+  it("fails the request with both billed attempts when every review comes back without reasoning", async () => {
+    const unreasonedAnswer = {
+      value: toModelCallResult(makeReasoningCountPayload({ reasoningTokens: 0 })),
+    }
+    const stub = makeClientStubs({ modelResults: [unreasonedAnswer, unreasonedAnswer] })
+    const { client, logger } = makeClient(stub)
+
+    const failure = await captureRejection(
+      client.requestReview({ ...requestParams, fallbackModel: null }, logger),
+    )
+
+    if (!(failure instanceof ReviewRequestError)) {
+      throw new Error("expected a ReviewRequestError")
+    }
+    const unreasonedAttempt = {
+      model: "z-ai/glm-5.3-flash",
+      outcome: "no_reasoning",
+      ...ACCEPTED_USAGE,
+      durationMs: STUB_CALL_DURATION_MS,
+      errorSummary: "the provider reported a reasoning token count of 0",
+    }
+    expect(failure.message).toBe(
+      "review request failed after 2 attempt(s): z-ai/glm-5.3-flash: no_reasoning (the provider reported a reasoning token count of 0); z-ai/glm-5.3-flash: no_reasoning (the provider reported a reasoning token count of 0)",
+    )
+    expect(failure.attempts).toEqual([unreasonedAttempt, unreasonedAttempt])
+  })
+
+  it("records the SDK's empty-output rejection as a billed empty_content attempt and logs its generation", async () => {
     const stub = makeClientStubs({
       modelResults: [
         {
@@ -868,7 +1082,7 @@ describe("requestReview", () => {
           modelAttemptNumber: 1,
           outcome: "empty_content",
           errorSummary: EMPTY_OUTPUT_REJECTION_SUMMARY,
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
         },
       },
     ])
@@ -957,7 +1171,7 @@ describe("requestReview", () => {
           modelAttemptNumber: 1,
           outcome: "api_error",
           errorSummary: "Invalid final response: missing required fields: output",
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
         },
       },
     ])
@@ -1010,7 +1224,7 @@ describe("requestReview", () => {
           modelAttemptNumber: 1,
           outcome: "invalid_json",
           errorSummary: "response content is not valid JSON",
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
         },
       },
       {
@@ -1071,7 +1285,7 @@ describe("requestReview", () => {
           modelAttemptNumber: 1,
           outcome: "response_incomplete",
           errorSummary: "response incomplete: max_output_tokens",
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
         },
       },
     ])
@@ -1250,6 +1464,61 @@ describe("requestReview", () => {
         durationMs: STUB_CALL_DURATION_MS,
         errorSummary: null,
       },
+    ])
+  })
+
+  it("starts a new session for each model's retry and none for its first attempt", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    const sentSessions = getSentSessions(stub)
+    expect(sentSessions).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+      { model: "deepseek/deepseek-v4.1-flash", sessionId: null },
+      { model: "deepseek/deepseek-v4.1-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+    ])
+    expect(sentSessions[1]?.sessionId).not.toBe(sentSessions[3]?.sessionId)
+  })
+
+  it.each([
+    { label: "a server error", error: makeStatusError(500) },
+    { label: "a network error", error: new Error("socket hang up") },
+  ])("starts a new session for the retry after $label", async ({ error }) => {
+    const stub = makeClientStubs({ modelResults: [{ error }, { value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentSessions(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+    ])
+  })
+
+  it("starts no new session for the retry after a context overflow", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { error: makeContextOverflowError({ contextLength: 262_144, inputTokens: 135_762 }) },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentSessions(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
+      { model: "z-ai/glm-5.3-flash", sessionId: null },
     ])
   })
 
@@ -1760,6 +2029,10 @@ describe("requestReview", () => {
           durationMs: STUB_CALL_DURATION_MS,
           errorSummary: null,
         },
+      ])
+      expect(getSentSessions(stub)).toEqual([
+        { model: "z-ai/glm-5.3-flash", sessionId: null },
+        { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
       ])
       expect(
         logsWithMessage(logger, "advancing to fallback model without same-model retry"),
@@ -2469,7 +2742,7 @@ describe("requestReview", () => {
     expect(stub.modelCalls).toHaveLength(4)
   })
 
-  it("records null token counts and a null cost when the response carries no usage block", async () => {
+  it("accepts a response that carries no usage block, with null token counts and a null cost", async () => {
     const stub = makeClientStubs({
       modelResults: [{ value: makeNoUsageResult() }],
     })
@@ -2487,6 +2760,19 @@ describe("requestReview", () => {
         costUsd: null,
         durationMs: STUB_CALL_DURATION_MS,
         errorSummary: null,
+      },
+    ])
+    expect(logsWithMessage(logger, "review response accepted")).toEqual([
+      {
+        level: "info",
+        message: "review response accepted",
+        data: {
+          model: "z-ai/glm-5.3-flash",
+          routedModel: "z-ai/glm-5.3-flash",
+          generationId: ACCEPTED_GENERATION_ID,
+          reasoningTokens: null,
+          totalAttemptCount: 1,
+        },
       },
     ])
   })
@@ -2672,6 +2958,20 @@ describe("requestReview through the real Agent SDK", () => {
     ])
   })
 
+  it("sends the retry's session id on the wire and none with the first attempt", async () => {
+    const realSdk = makeRealSdkAgent([
+      makeStreamedWireResponse(makeEmptyOutputPayload()),
+      makeStreamedWireResponse(parseAcceptedPayload()),
+    ])
+    const { client, logger } = makeClient(realSdk)
+
+    await client.requestReview(requestParams, logger)
+
+    const [firstBody, retryBody] = realSdk.sentBodies
+    expect(firstBody).not.toHaveProperty("session_id")
+    expect(retryBody).toHaveProperty("session_id", expect.stringMatching(UUID_PATTERN))
+  })
+
   it("records the captured stream with an empty output as a billed empty_content attempt, then retries", async () => {
     const realSdk = makeRealSdkAgent([
       makeStreamedWireResponse(makeEmptyOutputPayload()),
@@ -2706,7 +3006,7 @@ describe("requestReview through the real Agent SDK", () => {
           modelAttemptNumber: 1,
           outcome: "empty_content",
           errorSummary: EMPTY_OUTPUT_REJECTION_SUMMARY,
-          generationId: ACCEPTED_GENERATION_ID,
+          ...ACCEPTED_GENERATION,
         },
       },
     ])
