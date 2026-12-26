@@ -55,11 +55,9 @@ export type ReviewRequest = {
   instructions: string
   input: string | { role: "user"; content: string }[]
   maxOutputTokens: number
-  /** OpenRouter keeps the requests of one session at one provider.
-   *  - The calls of a split review share one, so they can read their shared
-   *    text from that provider's cache.
-   *  - A retry gets a new one. Without a session id, OpenRouter recognizes a
-   *    repeated prompt and keeps that at one provider too. */
+  /** OpenRouter keeps the requests of one session at one provider, so they can
+   *  read the text they share from that provider's cache. Without a session id,
+   *  it recognizes a repeated prompt and keeps that at one provider too. */
   sessionId?: string
   text: {
     format: {
@@ -851,15 +849,16 @@ export const createOpenRouterClient = ({
     for (const [ladderIndex, ladderModel] of modelLadder.entries()) {
       const nextLadderModel = modelLadder[ladderIndex + 1]
 
-      // All three are reassigned across this model's attempts. Each model
-      // starts at the full ceiling because its own endpoints decide what fits,
-      // so a context overflow lowers the ceiling only for the same model's retry
+      // `maxOutputTokens`, `modelAttemptNumber` and `sessionId` are reassigned
+      // across this model's attempts. Each model starts at the full ceiling
+      // because its own endpoints decide what fits, so a context overflow lowers
+      // the ceiling only for the same model's retry
       let maxOutputTokens = MAX_OUTPUT_TOKENS
       let modelAttemptNumber = 1
 
-      // Each model starts in the review's shared session. OpenRouter tracks a
-      // session per model, so the fallback model is not sent to the provider
-      // that failed the primary one
+      // In a split review, each model starts in the session the phases share.
+      // OpenRouter tracks a session per model, so that session does not tie the
+      // fallback model to the provider that failed the primary one
       let sessionId = splitPhase?.sessionId
 
       while (modelAttemptNumber <= MAX_ATTEMPTS_PER_MODEL) {
@@ -945,11 +944,13 @@ export const createOpenRouterClient = ({
           })
         }
 
-        // OpenRouter sends a repeated prompt back to the provider that answered
-        // it, so the retry of a failed attempt starts a new session and gets a
-        // provider chosen afresh. The retry after a context overflow keeps its
-        // session, because a refused request ties the session to no provider
-        // and the one that answers can serve a split review's other calls
+        // OpenRouter sends the same session, or a repeated prompt without a
+        // session id, back to the provider that answered it.
+        // - The retry of a failed attempt starts a new session, so its provider
+        //   is chosen afresh.
+        // - The retry after a context overflow starts no new session. Its lower
+        //   output ceiling fits the endpoint that refused the request, and a
+        //   split review keeps the session its other calls use.
         if (attemptResult.kind === "failed") {
           sessionId = randomUUID()
         }
