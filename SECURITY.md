@@ -16,9 +16,18 @@ review. The attack surface this repository owns:
 
 ## Data flow — know what leaves GitHub
 
-By design, the action sends the PR diff, changed-file contents, related-file
-contents, and the repo's conventions file to the model you configure via
-OpenRouter. Do not run it on repositories whose code must not be shared with a
+By design, the action sends this to the model you configure via OpenRouter:
+
+- the PR's title, description, branch names and diff
+- the changed files, and files that import or mention them
+- the `conventions_file` (`AGENTS.md` by default) and the `priority_docs` files
+  (`README.md` by default)
+- earlier PR comments by the account behind `github_token`
+
+With a model slug that ends in `:online`, OpenRouter also runs a web search, so
+a search engine receives a query built from part of that content.
+
+Do not run the action on repositories whose code must not be shared with a
 third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
 and your chosen provider's data retention terms.
 
@@ -26,16 +35,25 @@ and your chosen provider's data retention terms.
 
 PR content (diffs, file contents, titles, descriptions) is untrusted input to
 the LLM — prompt injection by a malicious PR is part of the threat model. The
-action's blast radius is deliberately narrow: its only write operation is
-submitting a PR review (comments), it executes no code from the PR, and the
-recommended token is a GitHub App installation token scoped to
-`pull-requests: write` + `contents: read`. A successful injection can produce
+action's blast radius is deliberately narrow: it writes only the PR review, PR
+comments and, when the token allows it, its own check run. It executes no code
+from the PR, and the recommended token is a GitHub App installation token scoped
+to `pull-requests: write` + `contents: read`. A successful injection can produce
 misleading review comments, not repository changes.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
 suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
 cannot break out of the wrapper into instruction position — injected text
 always stays visibly inside the untrusted-content block.
+
+With `phases: sequential`, each later call reads the earlier calls' findings,
+and a malicious PR could get an earlier call to copy a tag it saw into a
+finding. That copy is plain text in the later call: the findings sit in tags
+whose suffix no earlier call has seen, and every `<` in a finding is escaped.
+
+The tags wrap only what the action puts in the prompt. With a model slug that
+ends in `:online`, OpenRouter adds web search results outside any tag, so text
+from a web page reaches the model unmarked.
 
 ## Reporting a vulnerability
 

@@ -1,29 +1,46 @@
 /**
- * Review phase definitions and the stage resolver.
+ * Review instructions, phase definitions and the stage resolver.
  *
- * - Phase: one model call carrying a set of review dimensions
+ * - Phase: one model call covering a set of review dimensions
  * - Stage: which phases run concurrently; stages run in order, each
  *   later stage sees the earlier stages' findings
  *
  * | Mode         | Layout                       | Behavior                          |
  * |--------------|------------------------------|-----------------------------------|
  * | `combined`   | 1 stage, 1 phase             | all dimensions in one call        |
- * | `parallel`   | 1 stage, 3 phases            | 3 calls fire at once (fast)       |
+ * | `parallel`   | 1 stage, 3 phases            | 3 calls overlap (fast)            |
  * | `sequential` | 3 stages, 3 phases (1 each)  | each call sees prior findings     |
  *
  * `parallel` and `sequential` share three phase definitions and differ only
  * in how they group them into stages. `combined` uses its own single phase.
  *
+ * Every phase sends the same system prompt, REVIEW_INSTRUCTIONS included, so
+ * the provider can read it from cache for the second and third call. What
+ * differs per phase is its ReviewPass, which buildPassMessage (prompt.ts)
+ * renders into the last message.
+ *
  * Dimension content is written for a single-call reviewer: every check must
  * be resolvable by reasoning over the provided files — no assumption of
  * tools, test runs, or repository access beyond the prompt context.
  */
-export type ReviewPhase = {
-  id: string
-  instructionSections: string[]
+/** One section of the shared instructions that a pass applies. */
+export type PassSection = {
+  subject: string
+  /** What the scope line calls the section in the system prompt. */
+  name: string
+  checklist: string
 }
 
-export type ReviewStage = ReviewPhase[]
+export type ReviewPass = ReadonlyArray<PassSection>
+
+export type ReviewPhase = {
+  id: string
+  /** The part of the review this phase covers; null when it covers all of it. */
+  pass: ReviewPass | null
+}
+
+/** Never empty, so every stage has a first phase to start. */
+export type ReviewStage = [ReviewPhase, ...ReviewPhase[]]
 
 export const DIMENSION_CORRECTNESS_SECURITY = `DIMENSION 1 — CORRECTNESS & SECURITY.
 Logic errors, incorrect conditions, off-by-one errors, null/undefined access,
@@ -333,56 +350,77 @@ export const REPORTING_RULES = `REPORTING RULES — these override intuition:
   same pattern, including pre-existing ones. Boundary: sweep the specific
   pattern that fired, not all dimensions.`
 
-/** Opens every split phase's instructions. The boundary keeps a phase from
- *  dropping a real bug because another phase "owns" that dimension. */
-/** Tells the model which dimensions this phase covers, so it spends its
- *  analysis budget on them instead of duplicating another phase's work. */
-export const buildPassScope = (dimensionTitles: ReadonlyArray<string>): string => {
-  return `PASS SCOPE: this pass covers ${dimensionTitles.join(", ")}. Other passes
-cover the remaining dimensions; spend your analysis on these. Boundary: a
-concrete bug you notice while tracing is still reported with its real
-category, never dropped because it belongs to another pass.`
+/** The review instructions of every phase, in the order the system prompt
+ *  shows them. */
+export const REVIEW_INSTRUCTIONS: ReadonlyArray<string> = [
+  DIMENSION_CORRECTNESS_SECURITY,
+  DIMENSION_CODE_QUALITY,
+  DIMENSION_TEST_QUALITY,
+  DIMENSION_SUBTLE_BUGS,
+  CI_WORKFLOW_CHECKS,
+  REPORTING_RULES,
+]
+
+/** Tells the model which part of the shared instructions this phase applies.
+ *  The boundary keeps a phase from dropping a real bug because another phase
+ *  "owns" that dimension. The checklists come last, so they are the last text
+ *  the model reads before it answers. */
+export const buildPassInstructions = (pass: ReviewPass): string => {
+  const subjects = pass.map((section) => section.subject).join(", ")
+  const sectionNames = pass.map((section) => section.name).join(" and ")
+
+  const scope = `PASS SCOPE: this pass covers ${subjects}. Apply only
+${sectionNames} of the review instructions, together with the
+reporting, severity, output and file-attribution rules. Other passes apply the
+remaining sections, so do not work through their checklists or write their
+proof-of-work lines. Boundary: a concrete bug you notice while tracing is still
+reported with its real category, never dropped because it belongs to another
+pass.`
+
+  return [
+    scope,
+    "The sections this pass applies, repeated from the review instructions:",
+    ...pass.map((section) => section.checklist),
+  ].join("\n\n")
 }
 
-export const COMBINED_PHASE: ReviewPhase = {
-  id: "combined",
-  instructionSections: [
-    DIMENSION_CORRECTNESS_SECURITY,
-    DIMENSION_CODE_QUALITY,
-    DIMENSION_TEST_QUALITY,
-    DIMENSION_SUBTLE_BUGS,
-    CI_WORKFLOW_CHECKS,
-    REPORTING_RULES,
-  ],
-}
+export const COMBINED_PHASE: ReviewPhase = { id: "combined", pass: null }
 
 export const CORRECTNESS_SECURITY_PHASE: ReviewPhase = {
   id: "correctness-security",
-  instructionSections: [
-    buildPassScope(["correctness & security", "CI workflow checks"]),
-    DIMENSION_CORRECTNESS_SECURITY,
-    CI_WORKFLOW_CHECKS,
-    REPORTING_RULES,
+  pass: [
+    {
+      subject: "correctness & security",
+      name: "DIMENSION 1",
+      checklist: DIMENSION_CORRECTNESS_SECURITY,
+    },
+    {
+      subject: "CI workflow checks",
+      name: "the CI/workflow checks",
+      checklist: CI_WORKFLOW_CHECKS,
+    },
   ],
 }
 
 export const CONVENTIONS_TESTS_PHASE: ReviewPhase = {
   id: "conventions-tests",
-  instructionSections: [
-    buildPassScope(["code quality & conventions", "test quality & coverage"]),
-    DIMENSION_CODE_QUALITY,
-    DIMENSION_TEST_QUALITY,
-    REPORTING_RULES,
+  pass: [
+    {
+      subject: "code quality & conventions",
+      name: "DIMENSION 2",
+      checklist: DIMENSION_CODE_QUALITY,
+    },
+    {
+      subject: "test quality & coverage",
+      name: "DIMENSION 3",
+      checklist: DIMENSION_TEST_QUALITY,
+    },
   ],
 }
 
 export const SUBTLE_BUGS_PHASE: ReviewPhase = {
   id: "subtle-bugs",
-  instructionSections: [
-    buildPassScope(["subtle bug patterns"]),
-    DIMENSION_SUBTLE_BUGS,
-    REPORTING_RULES,
-  ],
+  pass: [{ subject: "subtle bug patterns", name: "DIMENSION 4", checklist: DIMENSION_SUBTLE_BUGS }],
 }
 
 /**

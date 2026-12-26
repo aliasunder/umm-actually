@@ -6,7 +6,7 @@ import {
   FINDING_SEVERITIES,
   type Finding,
 } from "./finding.js"
-import type { ReviewPhase } from "./phases.js"
+import { buildPassInstructions, REVIEW_INSTRUCTIONS, type ReviewPass } from "./phases.js"
 
 /** A file's content prepared for the prompt, with how/why it was included. */
 export type PromptFile = {
@@ -197,14 +197,16 @@ Excluded files: files listed in the "changed file(s) excluded from review"
 trailer at the end of the diff are not in context — their content was not
 provided. Do not report findings on excluded file paths.`
 
-export const buildSystemPrompt = ({ phase }: { phase: ReviewPhase }): string => {
+/** Takes no phase, because every phase of a review must send the same text for
+ *  the provider to read it from cache. */
+export const buildSystemPrompt = (): string => {
   // Order matters because sections cite each other by position. PROOF_OF_WORK
-  // points "above" to the DIMENSION sections in phase.instructionSections and
+  // points "above" to the DIMENSION sections in REVIEW_INSTRUCTIONS and
   // "below" to File attribution in ANCHORING_CONTRACT, which points back
   // "above" to PROOF_OF_WORK's path: "sentence" form.
   return [
     IDENTITY_AND_SCOPE,
-    ...phase.instructionSections,
+    ...REVIEW_INSTRUCTIONS,
     PROOF_OF_WORK,
     SEVERITY_RUBRIC,
     RESPONSE_ENVELOPE,
@@ -224,11 +226,14 @@ const truncateConventions = (conventions: string, conventionsBudgetTokens: numbe
 }
 
 /**
- * Per-prompt random suffix for untrusted-content wrapper tags
- * (`<file-a1b2c3d4e5f6 …>`). PR content can contain a literal closing tag,
- * but it cannot predict this prompt's suffix — so it cannot forge a delimiter
- * and place instruction-shaped text outside the untrusted wrapper.
- * The caller generates a fresh one for every buildUserPrompt call.
+ * Random suffix for untrusted-content wrapper tags (`<file-a1b2c3d4e5f6 …>`).
+ * PR content can contain a literal closing tag, but it cannot predict the
+ * suffix — so it cannot forge a delimiter and place instruction-shaped text
+ * outside the untrusted wrapper. The caller generates:
+ * - one per review for buildUserPrompt, whose text every phase sends unchanged
+ * - a fresh one for every buildPassMessage call. That message carries earlier
+ *   phases' findings, and the model that wrote them had seen its own suffixes,
+ *   so PR content could have made it repeat a closing tag inside a finding
  */
 export const generateDelimiterNonce = (): string => randomBytes(6).toString("hex")
 
@@ -260,12 +265,25 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
   return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${file.content}\n</${fileTag} ${pathAttribute}>`
 }
 
+/** Title, description, and branch names are PR-author-controlled — wrapped
+ *  like every other untrusted section so they can't sit in instruction position. */
+const renderPullRequestMetadata = (prContext: PrContext, delimiterNonce: string): string => {
+  const metadataTag = `pr_metadata-${delimiterNonce}`
+  return [
+    `<${metadataTag}>`,
+    `PR title: ${prContext.title}`,
+    `Branch: ${prContext.headRef} → ${prContext.baseRef}`,
+    `PR description:\n${prContext.body ?? "(none)"}`,
+    `</${metadataTag}>`,
+  ].join("\n")
+}
+
 /**
- * Assembles the user message. Section order is stable → volatile so prefix
- * caching can help on providers that support it: metadata, conventions,
- * changed files, related files, related docs, diff, then prior bot comments and
- * prior findings (most volatile — change between runs). The diff is never
- * truncated here — oversized PRs are skipped upstream rather than reviewed badly.
+ * Assembles the review context: the whole user input of a `combined` review,
+ * and the first message of every phase of a split one. It takes nothing that
+ * differs between phases, so the provider can read it from cache after the
+ * first call. The diff is never truncated here — oversized PRs are skipped
+ * upstream rather than reviewed badly.
  */
 export const buildUserPrompt = ({
   prContext,
@@ -276,7 +294,6 @@ export const buildUserPrompt = ({
   relatedFiles,
   relatedDocs,
   annotatedDiff,
-  priorFindings,
   priorBotComments,
   delimiterNonce,
 }: {
@@ -294,26 +311,13 @@ export const buildUserPrompt = ({
   relatedFiles: PromptFile[]
   relatedDocs: PromptFile[]
   annotatedDiff: string
-  priorFindings: Finding[]
   priorBotComments: string[]
-  /** Per-prompt random tag suffix — see generateDelimiterNonce. */
+  /** Per-review random tag suffix — see generateDelimiterNonce. */
   delimiterNonce: string
 }): string => {
-  const metadataTag = `pr_metadata-${delimiterNonce}`
   const conventionsTag = `conventions-${delimiterNonce}`
   const diffTag = `diff-${delimiterNonce}`
-  const priorFindingsTag = `prior_findings-${delimiterNonce}`
   const priorBotCommentsTag = `prior_bot_comments-${delimiterNonce}`
-
-  // Title, description, and branch names are PR-author-controlled — wrapped
-  // like every other untrusted section so they can't sit in instruction position
-  const metadataSection = [
-    `<${metadataTag}>`,
-    `PR title: ${prContext.title}`,
-    `Branch: ${prContext.headRef} → ${prContext.baseRef}`,
-    `PR description:\n${prContext.body ?? "(none)"}`,
-    `</${metadataTag}>`,
-  ].join("\n")
 
   // Tagged like a file block, closing tag included, so the model attributes
   // text deep in a long conventions file to the conventions path
@@ -351,18 +355,6 @@ export const buildUserPrompt = ({
     `</${diffTag}>`,
   ].join("\n")
 
-  // mergePhaseFindings (merge-phase-findings.ts) implements the
-  // keep-the-higher-severity rule this note states. Change the note whenever
-  // that rule changes.
-  const priorFindingsSection =
-    priorFindings.length === 0
-      ? ""
-      : [
-          `<${priorFindingsTag} note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">`,
-          JSON.stringify(priorFindings, null, 2),
-          `</${priorFindingsTag}>`,
-        ].join("\n")
-
   const priorBotCommentsSection =
     priorBotComments.length === 0
       ? ""
@@ -373,18 +365,65 @@ export const buildUserPrompt = ({
         ].join("\n")
 
   const sections = [
-    metadataSection,
+    renderPullRequestMetadata(prContext, delimiterNonce),
     conventionsSection,
     changedFilesSection,
     relatedFilesSection,
     relatedDocsSection,
     diffSection,
     priorBotCommentsSection,
-    priorFindingsSection,
   ]
 
   // An empty input list renders its section as "", so dropping those leaves
   // no blank gap between the sections that remain
+  return sections.filter((section) => section !== "").join("\n\n")
+}
+
+/** JSON with every "<" escaped, so no text in a finding forms a tag. The model
+ *  that wrote the findings had seen the shared message's tags, which are still
+ *  the real ones when a later phase reads its copy. */
+const serializePriorFindings = (priorFindings: Finding[]): string => {
+  return JSON.stringify(priorFindings, null, 2).replaceAll("<", "\\u003c")
+}
+
+/**
+ * Assembles the last message of a split review's phase, the only text that
+ * differs between phases.
+ * - The PR metadata comes first, because a `:online` model builds its web
+ *   search from the opening of the last message.
+ * - The pass instructions come last, after every untrusted section.
+ */
+export const buildPassMessage = ({
+  prContext,
+  priorFindings,
+  pass,
+  delimiterNonce,
+}: {
+  prContext: PrContext
+  priorFindings: Finding[]
+  pass: ReviewPass
+  /** A tag suffix no earlier model call has seen — see generateDelimiterNonce. */
+  delimiterNonce: string
+}): string => {
+  const priorFindingsTag = `prior_findings-${delimiterNonce}`
+
+  // mergePhaseFindings (merge-phase-findings.ts) implements the
+  // keep-the-higher-severity rule this note states. Change the note whenever
+  // that rule changes.
+  const priorFindingsSection =
+    priorFindings.length === 0
+      ? ""
+      : [
+          `<${priorFindingsTag} note="already reported by earlier phases — do not re-report them; when a later report overlaps one of these lines, only the higher-severity finding of the two is kept">`,
+          serializePriorFindings(priorFindings),
+          `</${priorFindingsTag}>`,
+        ].join("\n")
+
+  const sections = [
+    renderPullRequestMetadata(prContext, delimiterNonce),
+    priorFindingsSection,
+    buildPassInstructions(pass),
+  ]
   return sections.filter((section) => section !== "").join("\n\n")
 }
 

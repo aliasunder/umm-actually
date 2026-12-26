@@ -53,11 +53,11 @@ export type StructuredReviewResult = {
 export type ReviewRequest = {
   model: string
   instructions: string
-  input: string
+  input: string | { role: "user"; content: string }[]
   maxOutputTokens: number
-  /** Sent only on a retry. OpenRouter keeps the requests of one session at one
-   *  provider. Without a session id, it recognizes a repeated prompt and keeps
-   *  that at one provider too. */
+  /** OpenRouter keeps the requests of one session at one provider, so they can
+   *  read the text they share from that provider's cache. Without a session id,
+   *  it recognizes a repeated prompt and keeps that at one provider too. */
   sessionId?: string
   text: {
     format: {
@@ -102,6 +102,17 @@ export type ModelCallHooks = {
   PostModelCall: { handler: (report: PostModelCallPayload) => void }[]
 }
 
+/** What one phase of a split review sends besides the prompt its sibling
+ *  phases share. */
+export type SplitPhaseRequest = {
+  /** Sent as a second user message. A `:online` model's search results land
+   *  ahead of the last message, so the shared text before them stays the same
+   *  for every phase and can be read from cache. */
+  passMessage: string
+  /** The session every phase of the review shares. */
+  sessionId: string
+}
+
 export type OpenRouterClient = {
   /** Every line the request logs goes through `logger`, so props the caller
    *  binds to it tag all of them. A timed-out HTTP call can still settle
@@ -110,6 +121,9 @@ export type OpenRouterClient = {
     params: {
       systemPrompt: string
       userPrompt: string
+      /** Left out by a `combined` review, whose one call shares its prompt
+       *  with no other. */
+      splitPhase?: SplitPhaseRequest
       model: string
       fallbackModel: string | null
     },
@@ -204,12 +218,18 @@ const fittedMaxOutputTokens = ({
   return fittedCeiling
 }
 
-/** Caps the message at 200 characters because provider error bodies can run
- *  long and the ladder's final error joins every attempt's summary into one line. */
+/** Caps the message at 200 characters because provider error bodies, and the
+ *  model's own key names in a schema mismatch, can run long and the ladder's
+ *  final error joins every attempt's summary into one line. */
 const summarizeError = (error: unknown): string => {
   const maxSummaryLength = 200
   const message = error instanceof Error ? error.message : String(error)
-  return message.length > maxSummaryLength ? `${message.slice(0, maxSummaryLength)}…` : message
+
+  if (message.length <= maxSummaryLength) return message
+
+  // toWellFormed: the cut can split a surrogate pair, and GitHub's API gets
+  // this text in the check run summary
+  return `${message.slice(0, maxSummaryLength).toWellFormed()}…`
 }
 
 /** How the SDK call itself ended. */
@@ -320,19 +340,26 @@ const parseJsonOrNull = (text: string): { parsed: unknown } | null => {
 const buildReviewRequest = ({
   systemPrompt,
   userPrompt,
+  passMessage,
   model,
   maxOutputTokens,
   sessionId,
 }: {
   systemPrompt: string
   userPrompt: string
+  passMessage: string | undefined
   model: string
   maxOutputTokens: number
   sessionId: string | undefined
 }): ReviewRequest => ({
   model,
   instructions: systemPrompt,
-  input: userPrompt,
+  input: passMessage
+    ? [
+        { role: "user", content: userPrompt },
+        { role: "user", content: passMessage },
+      ]
+    : userPrompt,
   maxOutputTokens,
   ...(sessionId ? { sessionId } : {}),
   text: {
@@ -643,7 +670,7 @@ const attemptFromResponse = ({
     return failedValidation(
       "schema_mismatch",
       firstIssue
-        ? `schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`
+        ? summarizeError(`schema mismatch at ${firstIssue.path.join(".")}: ${firstIssue.message}`)
         : "response JSON does not match the review schema",
     )
   }
@@ -796,7 +823,7 @@ export const createOpenRouterClient = ({
   }
 
   const requestReview: OpenRouterClient["requestReview"] = async (
-    { systemPrompt, userPrompt, model, fallbackModel },
+    { systemPrompt, userPrompt, splitPhase, model, fallbackModel },
     logger,
   ) => {
     const modelLadder = fallbackModel === null ? [model] : [model, fallbackModel]
@@ -822,18 +849,25 @@ export const createOpenRouterClient = ({
     for (const [ladderIndex, ladderModel] of modelLadder.entries()) {
       const nextLadderModel = modelLadder[ladderIndex + 1]
 
-      // All three are reassigned across this model's attempts. Each model
-      // starts at the full ceiling because its own endpoints decide what fits,
-      // so a context overflow lowers the ceiling only for the same model's retry
+      // `maxOutputTokens`, `modelAttemptNumber` and `sessionId` are reassigned
+      // across this model's attempts. Each model starts at the full ceiling
+      // because its own endpoints decide what fits, so a context overflow lowers
+      // the ceiling only for the same model's retry
       let maxOutputTokens = MAX_OUTPUT_TOKENS
-      let sessionId: string | undefined
       let modelAttemptNumber = 1
+
+      // In a split review, each model starts in the session the phases share.
+      // OpenRouter tracks a session per model, so that session does not tie the
+      // fallback model to the provider that failed the primary one
+      let sessionId = splitPhase?.sessionId
+
       while (modelAttemptNumber <= MAX_ATTEMPTS_PER_MODEL) {
         ensureReviewTimeRemaining()
         const attemptResult = await attemptOnce(
           buildReviewRequest({
             systemPrompt,
             userPrompt,
+            passMessage: splitPhase?.passMessage,
             model: ladderModel,
             maxOutputTokens,
             sessionId,
@@ -910,10 +944,13 @@ export const createOpenRouterClient = ({
           })
         }
 
-        // OpenRouter sends a repeated prompt back to the provider that answered
-        // it, so the retry of a failed attempt starts a new session and gets a
-        // provider chosen afresh. A context overflow needs no new session,
-        // because a refused request ties the prompt to no provider
+        // OpenRouter sends the same session, or a repeated prompt without a
+        // session id, back to the provider that answered it.
+        // - The retry of a failed attempt starts a new session, so its provider
+        //   is chosen afresh.
+        // - The retry after a context overflow starts no new session. Its lower
+        //   output ceiling fits the endpoint that refused the request, and a
+        //   split review keeps the session its other calls use.
         if (attemptResult.kind === "failed") {
           sessionId = randomUUID()
         }

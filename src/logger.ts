@@ -56,6 +56,11 @@ const getCallerSource = (): string => {
   return `${file}:${frame.getLineNumber()}`
 }
 
+/** GitHub's runner obeys the old `##[command]` form anywhere in a log entry, so a
+ *  file name a PR chose could run one. The escape is valid JSON, and a parsed
+ *  line reads the same. */
+const escapeRunnerCommands = (line: string): string => line.replaceAll("##[", "##\\u005b")
+
 /** The logger must never crash the caller — JSON.stringify throws on
  *  circular references (common in octokit RequestError data) and BigInt,
  *  so degrade to the core fields and record why. */
@@ -121,15 +126,15 @@ export const createLogger = (
     // Resolve base props and per-call data through the same path — a lazy
     // function in data would otherwise be silently dropped by JSON.stringify
     const mergedData = resolveLazyProps({ ...baseProps, ...data })
-    const line =
-      serializeLine({
-        timestamp: DateTime.now().toISO(),
-        level,
-        name,
-        message,
-        ...(source ? { source } : {}),
-        ...mergedData,
-      }) + "\n"
+    const serializedRecord = serializeLine({
+      timestamp: DateTime.now().toISO(),
+      level,
+      name,
+      message,
+      ...(source ? { source } : {}),
+      ...mergedData,
+    })
+    const line = `${escapeRunnerCommands(serializedRecord)}\n`
 
     if (level === "error") process.stderr.write(line)
     else process.stdout.write(line)

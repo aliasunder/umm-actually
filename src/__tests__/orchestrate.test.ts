@@ -13,6 +13,7 @@ import {
   type ModelAttempt,
   type OpenRouterClient,
   type ResponsesResult,
+  type SplitPhaseRequest,
   type StructuredReviewResult,
 } from "../openrouter/client.js"
 import { buildUserPrompt, estimateTokens, type PromptFile } from "../review/prompt.js"
@@ -36,6 +37,7 @@ import {
   CONVENTIONS_TESTS_PHASE,
   CORRECTNESS_SECURITY_PHASE,
   SUBTLE_BUGS_PHASE,
+  type ReviewPhase,
 } from "../review/phases.js"
 import { AllPhasesFailedError } from "../review/run-stages.js"
 import { selectFindings } from "../review/select-findings.js"
@@ -348,12 +350,7 @@ type FindRelatedFilesParams = {
   excludePaths: string[]
 }
 
-type RequestReviewParams = {
-  systemPrompt: string
-  userPrompt: string
-  model: string
-  fallbackModel: string | null
-}
+type RequestReviewParams = Parameters<OpenRouterClient["requestReview"]>[0]
 
 const first = <T>(array: T[]): T => {
   const item = array[0]
@@ -4910,18 +4907,20 @@ describe("staged phases", () => {
   })
 
   it("tags each parallel phase's client log lines with that phase", async () => {
-    // correctness-security is dispatched first, so a logger shared across the
-    // concurrent calls would already carry a later phase when its failure logs.
-    // The failure is keyed on that phase's prompt text, not on call order
-    const correctnessSecurityPassScope = "this pass covers correctness & security"
-    const failedPrompts = new Set<string>()
+    // conventions-tests and subtle-bugs start together, in that order, so a
+    // logger shared between them would already carry subtle-bugs when
+    // conventions-tests logs its failure. The first phase runs alone and could
+    // not show that. The failure is keyed on the phase's pass message, not on
+    // call order
+    const conventionsTestsPassScope = "this pass covers code quality & conventions"
+    const failedInputs = new Set<string>()
     const callModel = vi.fn((request: ModelCallRequest) => {
-      const { instructions } = request
-      const isFirstCorrectnessSecurityRequest =
-        instructions.includes(correctnessSecurityPassScope) && !failedPrompts.has(instructions)
+      const input = JSON.stringify(request.input)
+      const isFirstConventionsTestsRequest =
+        input.includes(conventionsTestsPassScope) && !failedInputs.has(input)
 
-      if (isFirstCorrectnessSecurityRequest) {
-        failedPrompts.add(instructions)
+      if (isFirstConventionsTestsRequest) {
+        failedInputs.add(input)
         return makePendingModelResultStub(
           Promise.reject(Object.assign(new Error("HTTP 500"), { statusCode: 500 })),
         )
@@ -4974,7 +4973,7 @@ describe("staged phases", () => {
         level: "warn",
         message: "review attempt failed",
         data: {
-          phase: "correctness-security",
+          phase: "conventions-tests",
           model: "test/model",
           modelAttemptNumber: 1,
           outcome: "api_error",
@@ -4983,8 +4982,8 @@ describe("staged phases", () => {
       },
     ])
     expect(acceptedByPhase).toEqual([
-      acceptedEntry("conventions-tests", 1),
-      acceptedEntry("correctness-security", 2),
+      acceptedEntry("conventions-tests", 2),
+      acceptedEntry("correctness-security", 1),
       acceptedEntry("subtle-bugs", 1),
     ])
   })
@@ -5513,6 +5512,52 @@ describe("staged phases", () => {
   })
 })
 
+const getSplitPhase = (params: RequestReviewParams): SplitPhaseRequest => {
+  if (!params.splitPhase) throw new Error("expected a split phase's request")
+  return params.splitPhase
+}
+
+const getDelimiterSuffix = (message: string): string => {
+  const suffix = message.match(/^<pr_metadata-([0-9a-f]{12})>/)?.[1]
+
+  if (!suffix) throw new Error("expected a suffixed metadata tag at the start of the message")
+  return suffix
+}
+
+/** Records what each phase sends. `startReview` creates one review's
+ *  generateFindings and returns a call that runs one of its phases. */
+const makePromptRecorder = () => {
+  const requestReviewCalls: RequestReviewParams[] = []
+  const openrouterClient: OpenRouterClient = {
+    requestReview: async (params) => {
+      requestReviewCalls.push(params)
+      return { review: { analysis: "", findings: [] }, modelUsed: "m", attempts: [] }
+    },
+  }
+  const startReview = () => {
+    const generateFindings = createPromptedGenerateFindings(
+      { openrouterClient, model: "m", fallbackModel: null },
+      createTestLogger(),
+    )
+    return (phase: ReviewPhase, priorFindings: Finding[] = []) => {
+      return generateFindings({
+        prContext: fixturePrContext,
+        phase,
+        conventions: null,
+        conventionsFile: "AGENTS.md",
+        conventionsBudgetTokens: 8_000,
+        changedFiles: [],
+        relatedFiles: [],
+        relatedDocs: [],
+        annotatedDiff: annotateDiff(parseDiff(sampleDiff)),
+        priorFindings,
+        priorBotComments: [],
+      })
+    }
+  }
+  return { requestReviewCalls, startReview }
+}
+
 describe("createPromptedGenerateFindings", () => {
   it("passes model and fallbackModel to openrouterClient.requestReview", async () => {
     const requestReviewCalls: RequestReviewParams[] = []
@@ -5595,9 +5640,11 @@ describe("createPromptedGenerateFindings", () => {
     ])
   })
 
-  it("logs the review request with its phase and ladder models", async () => {
+  it("logs a split phase's review request with its phase, ladder models and session", async () => {
+    const requestReviewCalls: RequestReviewParams[] = []
     const stubClient: OpenRouterClient = {
-      requestReview: async () => {
+      requestReview: async (params) => {
+        requestReviewCalls.push(params)
         return { review: { analysis: "", findings: [] }, modelUsed: "test/primary", attempts: [] }
       },
     }
@@ -5629,6 +5676,7 @@ describe("createPromptedGenerateFindings", () => {
           phase: "subtle-bugs",
           model: "test/primary",
           fallbackModel: "test/fallback",
+          sessionId: getSplitPhase(first(requestReviewCalls)).sessionId,
         },
       },
     ])
@@ -5715,53 +5763,77 @@ describe("createPromptedGenerateFindings", () => {
     ])
   })
 
-  it("generates a unique nonce per call", async () => {
-    const userPrompts: string[] = []
-    const stubClient: OpenRouterClient = {
-      requestReview: async (params) => {
-        userPrompts.push(params.userPrompt)
-        return {
-          review: { analysis: "", findings: [] },
-          modelUsed: "m",
-          attempts: [],
-        }
-      },
-    }
+  it("sends a combined review with no pass message and no session", async () => {
+    const { requestReviewCalls, startReview } = makePromptRecorder()
 
-    const generate = createPromptedGenerateFindings(
-      { openrouterClient: stubClient, model: "m", fallbackModel: null },
-      createTestLogger(),
-    )
+    await startReview()(COMBINED_PHASE)
 
-    const files = parseDiff(sampleDiff)
-    const { annotateDiff } = await import("../diff/annotate-diff.js")
-    const phase = COMBINED_PHASE
-    const annotated = annotateDiff(files)
+    expect(requestReviewCalls.map(({ splitPhase }) => splitPhase)).toEqual([undefined])
+  })
 
-    const context: ReviewContext = {
-      prContext: fixturePrContext,
-      phase,
-      conventions: null,
-      conventionsFile: "AGENTS.md",
-      conventionsBudgetTokens: 8_000,
-      changedFiles: [],
-      relatedFiles: [],
-      relatedDocs: [],
-      annotatedDiff: annotated,
-      priorFindings: [],
-      priorBotComments: [],
-    }
+  it("sends every split phase the same system prompt, first message and session, with its own pass message", async () => {
+    const { requestReviewCalls, startReview } = makePromptRecorder()
+    const generateForPhase = startReview()
 
-    await generate(context)
-    await generate(context)
+    await generateForPhase(CORRECTNESS_SECURITY_PHASE)
+    await generateForPhase(CONVENTIONS_TESTS_PHASE)
+    await generateForPhase(SUBTLE_BUGS_PHASE)
 
-    expect(userPrompts).toHaveLength(2)
-    // Nonce-suffixed tags should differ between calls
-    const noncePattern = /<diff-([a-f0-9]{12})\b/
-    const nonce1 = userPrompts[0]?.match(noncePattern)?.[1]
-    const nonce2 = userPrompts[1]?.match(noncePattern)?.[1]
-    expect(nonce1).toBeDefined()
-    expect(nonce2).toBeDefined()
-    expect(nonce1).not.toBe(nonce2)
+    const sharedParts = requestReviewCalls.map((params) => ({
+      systemPrompt: params.systemPrompt,
+      userPrompt: params.userPrompt,
+      sessionId: getSplitPhase(params).sessionId,
+    }))
+    const firstSharedParts = first(sharedParts)
+    expect(sharedParts).toEqual([firstSharedParts, firstSharedParts, firstSharedParts])
+    expect(
+      requestReviewCalls.map((params) => {
+        return getSplitPhase(params).passMessage.match(/this pass covers [^.]+/)?.[0]
+      }),
+    ).toEqual([
+      "this pass covers correctness & security, CI workflow checks",
+      "this pass covers code quality & conventions, test quality & coverage",
+      "this pass covers subtle bug patterns",
+    ])
+  })
+
+  it("puts earlier phases' findings in the pass message, not in the shared one", async () => {
+    const { requestReviewCalls, startReview } = makePromptRecorder()
+    const priorFinding = makeFinding({ title: "Reject the empty name" })
+
+    await startReview()(CONVENTIONS_TESTS_PHASE, [priorFinding])
+
+    const { userPrompt, ...laterParts } = first(requestReviewCalls)
+    expect(laterParts.splitPhase?.passMessage).toContain('"title": "Reject the empty name"')
+    expect(userPrompt).not.toContain("Reject the empty name")
+  })
+
+  it("gives each pass message a delimiter suffix no earlier phase has seen", async () => {
+    const { requestReviewCalls, startReview } = makePromptRecorder()
+    const generateForPhase = startReview()
+
+    await generateForPhase(CORRECTNESS_SECURITY_PHASE)
+    await generateForPhase(CONVENTIONS_TESTS_PHASE)
+    await generateForPhase(SUBTLE_BUGS_PHASE)
+
+    const sharedSuffix = getDelimiterSuffix(first(requestReviewCalls).userPrompt)
+    const passSuffixes = requestReviewCalls.map((params) => {
+      return getDelimiterSuffix(getSplitPhase(params).passMessage)
+    })
+    expect(new Set([sharedSuffix, ...passSuffixes]).size).toBe(4)
+  })
+
+  it("draws a new delimiter suffix and session for each review", async () => {
+    const { requestReviewCalls, startReview } = makePromptRecorder()
+
+    await startReview()(SUBTLE_BUGS_PHASE)
+    await startReview()(SUBTLE_BUGS_PHASE)
+
+    const sharedSuffixes = requestReviewCalls.map(({ userPrompt }) => {
+      return getDelimiterSuffix(userPrompt)
+    })
+    const sessionIds = requestReviewCalls.map((params) => getSplitPhase(params).sessionId)
+    expect(new Set(sharedSuffixes).size).toBe(2)
+    expect(new Set(sessionIds).size).toBe(2)
   })
 })

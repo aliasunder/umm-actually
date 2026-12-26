@@ -405,6 +405,25 @@ const requestParams = {
   fallbackModel: "deepseek/deepseek-v4.1-flash",
 }
 
+const splitPhase = { passMessage: "pass message", sessionId: "review-session" }
+
+const splitPhaseInput = [
+  { role: "user", content: "user prompt" },
+  { role: "user", content: "pass message" },
+]
+
+/** The model, input and session of every review request sent, in order. A
+ *  request without a session shows null. */
+const getSentInputs = (stub: {
+  modelCalls: { request: ReviewRequest }[]
+}): { model: string; input: ReviewRequest["input"]; sessionId: string | null }[] => {
+  return stub.modelCalls.map(({ request }) => ({
+    model: request.model,
+    input: request.input,
+    sessionId: request.sessionId ?? null,
+  }))
+}
+
 describe("captured Responses fixtures", () => {
   it("the overflow and bad-key bodies build the SDK's error classes with their status and message", () => {
     const overflowError = makeBadRequestError(overflowErrorBody)
@@ -635,6 +654,99 @@ describe("requestReview", () => {
           hooks: { PostModelCall: [{ handler: expect.any(Function) }] },
         },
         options: { retries: { strategy: "none" } },
+      },
+    ])
+  })
+
+  it("sends a split phase's shared prompt and pass message as two user messages in the review's session", async () => {
+    const stub = makeClientStubs({ modelResults: [{ value: acceptedResult }] })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+    ])
+  })
+
+  it("retries a split phase in a session of its own and starts the fallback model in the review's session", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+      {
+        model: "z-ai/glm-5.3-flash",
+        input: splitPhaseInput,
+        sessionId: expect.stringMatching(UUID_PATTERN),
+      },
+      {
+        model: "deepseek/deepseek-v4.1-flash",
+        input: splitPhaseInput,
+        sessionId: "review-session",
+      },
+    ])
+  })
+
+  it("keeps a split phase's retry after a context overflow in the review's session", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { error: makeContextOverflowError({ contextLength: 262_144, inputTokens: 135_762 }) },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+      { model: "z-ai/glm-5.3-flash", input: splitPhaseInput, sessionId: "review-session" },
+    ])
+  })
+
+  it("starts a phase in the review's session after another phase's retry left it", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { value: invalidJsonResult },
+        { value: acceptedResult },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(getSentSessions(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", sessionId: "review-session" },
+      { model: "z-ai/glm-5.3-flash", sessionId: expect.stringMatching(UUID_PATTERN) },
+      { model: "z-ai/glm-5.3-flash", sessionId: "review-session" },
+    ])
+  })
+
+  it("retries a combined review with the same input in a new session", async () => {
+    const stub = makeClientStubs({
+      modelResults: [{ value: invalidJsonResult }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.requestReview(requestParams, logger)
+
+    expect(getSentInputs(stub)).toEqual([
+      { model: "z-ai/glm-5.3-flash", input: "user prompt", sessionId: null },
+      {
+        model: "z-ai/glm-5.3-flash",
+        input: "user prompt",
+        sessionId: expect.stringMatching(UUID_PATTERN),
       },
     ])
   })
@@ -1434,6 +1546,24 @@ describe("requestReview", () => {
     ])
   })
 
+  it("cuts a schema mismatch summary that names a long key at 200 characters", async () => {
+    const longKeyResult: ModelCallResult = {
+      ...acceptedResult,
+      text: JSON.stringify({ ...acceptedReview, ["k".repeat(500)]: true }),
+    }
+    const stub = makeClientStubs({
+      modelResults: [{ value: longKeyResult }, { value: acceptedResult }],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    expect(result.attempts.map(({ errorSummary }) => errorSummary)).toEqual([
+      `schema mismatch at : Unrecognized key: "${"k".repeat(160)}…`,
+      null,
+    ])
+  })
+
   it.each([408, 429])("retries the same model once on a %i", async (statusCode) => {
     const stub = makeClientStubs({
       modelResults: [{ error: makeStatusError(statusCode) }, { value: acceptedResult }],
@@ -1467,7 +1597,7 @@ describe("requestReview", () => {
     ])
   })
 
-  it("starts a new session for each model's retry and none for its first attempt", async () => {
+  it("starts a new session for each model's retry in a combined review and none for its first attempt", async () => {
     const stub = makeClientStubs({
       modelResults: [
         { value: invalidJsonResult },
@@ -2220,6 +2350,24 @@ describe("requestReview", () => {
     }
   })
 
+  it("keeps a truncated error message well-formed when the cut splits a surrogate pair", async () => {
+    const stub = makeClientStubs({
+      modelResults: [
+        { error: makeStatusError(429, `${"x".repeat(199)}😀`) },
+        { value: acceptedResult },
+      ],
+    })
+    const { client, logger } = makeClient(stub)
+
+    const result = await client.requestReview(requestParams, logger)
+
+    // The replacement character stands where the emoji's first half was
+    expect(result.attempts.map(({ errorSummary }) => errorSummary)).toEqual([
+      `HTTP 429: ${"x".repeat(199)}\ufffd…`,
+      null,
+    ])
+  })
+
   it("truncates an error message longer than 200 characters in the attempt summary", async () => {
     const stub = makeClientStubs({
       modelResults: [{ error: makeStatusError(429, "x".repeat(250)) }, { value: acceptedResult }],
@@ -2958,7 +3106,35 @@ describe("requestReview through the real Agent SDK", () => {
     ])
   })
 
-  it("sends the retry's session id on the wire and none with the first attempt", async () => {
+  it("puts a split phase's session id and both messages on the wire", async () => {
+    const realSdk = makeRealSdkAgent([makeStreamedWireResponse(parseAcceptedPayload())])
+    const { client, logger } = makeClient(realSdk)
+
+    await client.requestReview({ ...requestParams, splitPhase }, logger)
+
+    expect(realSdk.sentBodies).toEqual([
+      {
+        model: "z-ai/glm-5.3-flash",
+        instructions: "system prompt",
+        input: splitPhaseInput,
+        session_id: "review-session",
+        max_output_tokens: 128_000,
+        text: {
+          format: {
+            type: "json_schema",
+            name: "review_response",
+            strict: true,
+            schema: reviewResponseJsonSchema,
+          },
+        },
+        service_tier: "auto",
+        store: false,
+        stream: true,
+      },
+    ])
+  })
+
+  it("sends the session id of a combined review's retry on the wire and none with its first attempt", async () => {
     const realSdk = makeRealSdkAgent([
       makeStreamedWireResponse(makeEmptyOutputPayload()),
       makeStreamedWireResponse(parseAcceptedPayload()),

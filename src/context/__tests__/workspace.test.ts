@@ -1425,7 +1425,6 @@ describe("readPriorityDocs", () => {
         relatedFiles: [],
         relatedDocs: files,
         annotatedDiff: "",
-        priorFindings: [],
         priorBotComments: [],
         delimiterNonce: "abc123def456",
       })

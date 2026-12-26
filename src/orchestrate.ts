@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { posix } from "node:path"
 import parseDiff from "parse-diff"
 import type { ActionConfig } from "./config.js"
@@ -51,6 +52,7 @@ import {
 } from "./review/finding.js"
 import { resolveStages, type ReviewPhase, type ReviewStage } from "./review/phases.js"
 import {
+  buildPassMessage,
   buildSystemPrompt,
   buildUserPrompt,
   conventionsRenderInFull,
@@ -1528,7 +1530,8 @@ export const orchestrate = async (
 }
 
 /** Builds one review phase's prompt and sends it to OpenRouter with no tool
- *  calls. The stage dispatcher calls the returned function once per phase. */
+ *  calls. The stage dispatcher calls the returned function once per phase.
+ *  Create one per review: its phases share a delimiter suffix and a session. */
 export const createPromptedGenerateFindings = (
   {
     openrouterClient,
@@ -1541,22 +1544,40 @@ export const createPromptedGenerateFindings = (
   },
   logger: Logger,
 ): GenerateFindings => {
-  return async (reviewContext) => {
-    const delimiterNonce = generateDelimiterNonce()
-    const systemPrompt = buildSystemPrompt({ phase: reviewContext.phase })
+  // Drawn once, because a suffix that changed between phases would change the
+  // text the provider is meant to read from cache
+  const sharedDelimiterNonce = generateDelimiterNonce()
+  const sessionId = randomUUID()
+  const systemPrompt = buildSystemPrompt()
+
+  return async ({ phase, priorFindings, ...sharedContext }) => {
     const userPrompt = buildUserPrompt({
-      ...reviewContext,
-      delimiterNonce,
+      ...sharedContext,
+      delimiterNonce: sharedDelimiterNonce,
     })
 
-    // Parallel phases call the same model at once, so the phase prop is what
-    // tells their log lines apart
-    const phaseLogger = logger.child({ phase: reviewContext.phase.id })
+    // Phases of one stage call the same model at the same time, so the phase
+    // prop is what tells their log lines apart
+    const phaseLogger = logger.child({ phase: phase.id })
 
-    phaseLogger.info("requesting review", { model, fallbackModel })
+    if (!phase.pass) {
+      phaseLogger.info("requesting review", { model, fallbackModel })
+      return openrouterClient.requestReview(
+        { systemPrompt, userPrompt, model, fallbackModel },
+        phaseLogger,
+      )
+    }
 
+    const passMessage = buildPassMessage({
+      prContext: sharedContext.prContext,
+      priorFindings,
+      pass: phase.pass,
+      delimiterNonce: generateDelimiterNonce(),
+    })
+
+    phaseLogger.info("requesting review", { model, fallbackModel, sessionId })
     return openrouterClient.requestReview(
-      { systemPrompt, userPrompt, model, fallbackModel },
+      { systemPrompt, userPrompt, splitPhase: { passMessage, sessionId }, model, fallbackModel },
       phaseLogger,
     )
   }
