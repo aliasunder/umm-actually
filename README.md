@@ -20,7 +20,7 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 
 umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot of your own, with its own name and avatar. To start without one, see [Using GITHUB_TOKEN](#using-github_token), where reviews post as `github-actions[bot]`.
 
-In an organization, steps 2 to 4 need an organization owner or someone allowed to manage its Apps.
+In an organization, steps 2 to 5 need an organization owner or someone allowed to manage its Apps.
 
 1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys).
 2. Start [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository. In the form, clear **Active** under **Webhook**.
