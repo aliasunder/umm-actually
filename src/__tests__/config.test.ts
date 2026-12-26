@@ -336,6 +336,21 @@ describe("parseConfig", () => {
     expect(parseConfig(makeRawInputs({ severityThreshold: value })).severityThreshold).toBe(value)
   })
 
+  it.each(["/AGENTS.md", "./AGENTS.md", "AGENTS.md"])(
+    "reads conventions_file %s from the repository root",
+    (value) => {
+      const config = parseConfig(makeRawInputs({ conventionsFile: value }))
+
+      expect(config.conventionsFile).toBe("AGENTS.md")
+    },
+  )
+
+  it("keeps a conventions_file that points outside the repository, so reading it fails", () => {
+    const config = parseConfig(makeRawInputs({ conventionsFile: "../AGENTS.md" }))
+
+    expect(config.conventionsFile).toBe("../AGENTS.md")
+  })
+
   it("falls back to low for an empty severity_threshold", () => {
     const config = parseConfig(makeRawInputs({ severityThreshold: "" }))
 

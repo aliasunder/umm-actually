@@ -161,7 +161,9 @@ const configSchema = z.object({
   reviewTimeoutSeconds: timerSafeSeconds(1500),
   maxFindings: optionalPositiveInteger,
   severityThreshold: oneOfOrDefault(FINDING_SEVERITIES, "low"),
-  conventionsFile: z.string().transform((value) => value || "AGENTS.md"),
+  conventionsFile: z.string().transform((value) => {
+    return value ? normalizeWorkspacePath(value) : "AGENTS.md"
+  }),
   conventionsBudgetTokens: positiveIntegerOrDefault(8_000),
   phases: oneOfOrDefault(PHASE_MODES, "combined"),
   contextBudgetTokens: positiveIntegerOrDefault(300_000),
