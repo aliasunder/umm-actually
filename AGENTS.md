@@ -29,7 +29,7 @@ src/
   config.ts                # action inputs → validated ActionConfig
   logger.ts                # structured JSON logger — levels, child contexts, lazy props
   github/                  # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/              # OpenRouter I/O: review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
+  openrouter/              # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
   diff/                    # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
   context/                 # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
   review/                  # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary

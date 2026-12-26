@@ -101,8 +101,8 @@ const claimFileSchema = z.strictObject({ claims: z.array(claimSchema) })
 
 const configurationSchema = z.strictObject({
   name: folderSafeName,
-  // An unset model or phases input selects the action's default, which can cost
-  // ten times the intended model, so a configuration states both
+  // An unset model or phases input selects the action's default, which can
+  // differ from what the replay is meant to test, so a configuration states both
   inputs: reviewInputsSchema.extend({
     model: z.string().min(1),
     phases: z.string().min(1),

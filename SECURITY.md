@@ -30,7 +30,23 @@ a search engine receives a query built from part of that content.
 
 Do not run the action on repositories whose code must not be shared with a
 third-party model provider. Review [OpenRouter's privacy policy](https://openrouter.ai/privacy)
-and your chosen provider's data retention terms.
+and the data retention terms of the companies that host your model.
+
+### The default models and their hosts
+
+When `model` is empty or `z-ai/glm-5.3-flash`, with or without a
+[routing suffix](https://openrouter.ai/docs/guides/routing/model-variants/overview)
+such as `:online`, the content goes to that model. If it gives no usable review,
+the content also goes to `deepseek/deepseek-v4.1-flash-1214`, unless you set
+`fallback_model` to another model or to `none`. With any other `model`, a second
+one receives the content only if you name it in `fallback_model`.
+
+[Many companies host](https://openrouter.ai/z-ai/glm-5.3-flash/providers) these
+two models, and OpenRouter picks one for each request. The action tells it to use
+only hosts that [do not collect user data](https://openrouter.ai/docs/guides/routing/provider-selection).
+For any other model, only your [OpenRouter privacy settings](https://openrouter.ai/settings/privacy)
+limit the hosts. Neither that rule nor your privacy settings cover the web search
+of an `:online` slug.
 
 ## Untrusted input
 

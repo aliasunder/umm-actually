@@ -1,4 +1,9 @@
 import { hasExcessiveWildcards } from "./diff/exclusion.js"
+import {
+  DEFAULT_FALLBACK_MODEL,
+  DEFAULT_MODEL,
+  matchesDefaultModel,
+} from "./openrouter/default-models.js"
 import { FINDING_SEVERITIES } from "./review/finding.js"
 import { PHASE_MODES } from "./review/phases.js"
 import { normalizeWorkspacePath } from "./review/workspace-path.js"
@@ -23,9 +28,12 @@ const optionalPositiveInteger = z.string().transform((value, ctx) => {
 })
 
 // An empty string means "not provided". A workflow wiring an unset repo
-// variable passes "", and that must select the action.yml default rather than
-// fail. Each default below mirrors action.yml, and a config.test.ts test
-// fails when they drift apart
+// variable passes "", and that must select the input's default rather than
+// fail.
+// - action.yml states the same defaults, and a config.test.ts test fails when
+//   the two drift apart.
+// - fallback_model is the exception. Its default depends on the model, so
+//   action.yml leaves it empty.
 
 const positiveIntegerOrDefault = (defaultValue: number) => {
   return z.string().transform((value, ctx) => {
@@ -145,7 +153,28 @@ const diffExcludePathsInput = z.string().transform((value, ctx) => {
   }
 })
 
-const configSchema = z.object({
+/** Decides which model takes over when the review model fails. For an empty
+ *  input, the review model decides:
+ *  - The default model gets a fallback. Some providers skip its reasoning and
+ *    the client rejects such an answer, so a review can use up the default
+ *    model's attempts without a result.
+ *  - Any other model gets none, because its user never agreed to send the code
+ *    to a second model. */
+const resolveFallbackModel = ({
+  model,
+  fallbackModelInput,
+}: {
+  model: string
+  fallbackModelInput: string
+}): string | null => {
+  if (fallbackModelInput === "none") return null
+
+  if (fallbackModelInput) return fallbackModelInput
+
+  return matchesDefaultModel(model) ? DEFAULT_FALLBACK_MODEL : null
+}
+
+const inputsSchema = z.object({
   githubToken: z.string().min(1, "a value is required"),
   // Whitespace inside means a mis-pasted key. The message leaves the value out,
   // because it is a secret. An empty key passes the pattern and fails min(1)
@@ -153,9 +182,8 @@ const configSchema = z.object({
     .string()
     .min(1, "a value is required")
     .regex(/^\S*$/, "must not contain spaces or line breaks"),
-  model: z.string().transform((value) => value || "anthropic/claude-sonnet-4.6"),
-  // Empty means no fallback model
-  fallbackModel: z.string().transform((value) => value || null),
+  model: z.string().transform((value) => value || DEFAULT_MODEL),
+  fallbackModel: z.string(),
   requestTimeoutSeconds: timerSafeSeconds(900),
   reviewTimeoutSeconds: timerSafeSeconds(1500),
   maxFindings: optionalPositiveInteger,
@@ -193,6 +221,13 @@ const configSchema = z.object({
   respectLinguistGenerated: z.boolean().default(true),
   costSummary: z.boolean().default(true),
   prNumberOverride: optionalPositiveInteger,
+})
+
+const configSchema = inputsSchema.transform(({ fallbackModel: fallbackModelInput, ...inputs }) => {
+  return {
+    ...inputs,
+    fallbackModel: resolveFallbackModel({ model: inputs.model, fallbackModelInput }),
+  }
 })
 
 export type ActionConfig = z.infer<typeof configSchema>
