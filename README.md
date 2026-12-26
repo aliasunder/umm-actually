@@ -26,7 +26,7 @@ umm-actually runs as a Docker-based action. It needs a GitHub token (for fetchin
    - **Pull requests:** Read and write
    - **Checks:** Read and write (optional). This puts the review in the PR checks list as its own check run, with the App's avatar. Without it, everything else works the same.
 
-   For an organization's repository, an organization owner or someone allowed to manage its Apps has to register it.
+   For an organization's repository, an organization owner or someone allowed to manage its Apps has to do this step and the next one.
 
 3. On the App's settings page, copy the client ID and generate a private key. The key downloads as a `.pem` file.
 4. Install the App on the repository.
