@@ -12,6 +12,8 @@ import { buildPassInstructions, REVIEW_INSTRUCTIONS, type ReviewPass } from "./p
 /** A file's content prepared for the prompt, with how/why it was included. */
 export type PromptFile = {
   path: string
+  /** The file's whole text, because addLineNumbers counts from its first line.
+   *  Empty for a "diff-only" file. */
   content: string
   includedAs: "full" | "diff-only"
   reason?: string
@@ -30,7 +32,7 @@ export type PriorBotComment = {
 export const CHARS_PER_TOKEN = 4
 
 /** Longest conventions text, in characters, the conventions section carries
- *  before truncating. conventionsRenderInFull, truncateConventions, and
+ *  before truncating. conventionsRenderInFull, renderConventionsText, and
  *  classifyConventionsCoverage (context-notes.ts) all read it, so they cannot
  *  drift apart. */
 export const conventionsCharacterCap = (conventionsBudgetTokens: number): number => {
@@ -198,6 +200,14 @@ the diff (traced regressions, pre-existing bugs) are still valuable — report
 them with their real file and line; they are posted as standalone PR comments
 instead of inline.
 
+Line numbers in file text: file blocks and the conventions section print a line
+number on every tenth line, as "L40| " before the text of line 40. When a
+finding sits on a line outside the annotated diff, take "line" and "end_line"
+from this text: find the passage and count up or down from the nearest marker,
+or from the first line when no marker comes before the passage. Boundary: the
+marker is not part of the file, so leave it out of every quote and every
+suggestion.
+
 File anchoring: when you fill "file", copy the exact path="…" attribute of one
 file block or the conventions section, or the path in one "=== path ===" diff
 header — nothing appended, nothing paraphrased. Boundary: a finding on any
@@ -247,14 +257,44 @@ export const buildSystemPrompt = (): string => {
   ].join("\n\n")
 }
 
-const truncateConventions = (conventions: string, conventionsBudgetTokens: number): string => {
-  if (conventionsRenderInFull(conventions, conventionsBudgetTokens)) return conventions
+/** A number on every line adds 11% to 16% to a repository's text (measured on
+ *  four). One on every tenth line adds under 2%, and leaves the model at most nine
+ *  lines to count, after a file's last number. */
+const LINE_NUMBER_INTERVAL = 10
+
+/** Puts "L10| ", "L20| " and so on before the text of those lines. The "Line
+ *  numbers in file text" paragraph of ANCHORING_CONTRACT names this marker and
+ *  the interval, so change them together. */
+const addLineNumbers = (text: string): string => {
+  const lines = text.split("\n")
+
+  // split leaves an empty item after a final newline. It is not a line of the
+  // file, so nine lines and a newline get no "L10| "
+  const lineCount = text.endsWith("\n") ? lines.length - 1 : lines.length
+
+  const renderLine = (line: string, index: number): string => {
+    const lineNumber = index + 1
+    const needsLineNumber = lineNumber % LINE_NUMBER_INTERVAL === 0 && lineNumber <= lineCount
+    return needsLineNumber ? `L${lineNumber}| ${line}` : line
+  }
+
+  return lines.map(renderLine).join("\n")
+}
+
+/** Cuts the text to its budget before numbering it, so the numbers never change
+ *  where the cut falls and the truncation notice never gets one. The budget does
+ *  not count the numbers. */
+const renderConventionsText = (conventions: string, conventionsBudgetTokens: number): string => {
+  if (conventionsRenderInFull(conventions, conventionsBudgetTokens)) {
+    return addLineNumbers(conventions)
+  }
 
   const characterCap = conventionsCharacterCap(conventionsBudgetTokens)
 
   // toWellFormed: a cut mid-surrogate-pair would leave a lone surrogate,
   // which some HTTP stacks and providers reject in the request body
-  return `${conventions.slice(0, characterCap).toWellFormed()}\n\n[conventions truncated at ~${conventionsBudgetTokens} tokens]`
+  const keptText = conventions.slice(0, characterCap).toWellFormed()
+  return `${addLineNumbers(keptText)}\n\n[conventions truncated at ~${conventionsBudgetTokens} tokens]`
 }
 
 /**
@@ -294,7 +334,7 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
     return `<${fileTag} ${pathAttribute}${reasonAttribute} note="full content omitted — see diff">\n</${fileTag} ${pathAttribute}>`
   }
 
-  return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${file.content}\n</${fileTag} ${pathAttribute}>`
+  return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${addLineNumbers(file.content)}\n</${fileTag} ${pathAttribute}>`
 }
 
 /** What a maintainer's answer settles, sent with the earlier findings.
@@ -427,7 +467,7 @@ export const buildUserPrompt = ({
       ? `<${conventionsTag}>\n(no conventions file found in this repository)\n</${conventionsTag}>`
       : [
           `<${conventionsTag} ${conventionsPathAttribute}>`,
-          truncateConventions(conventions, conventionsBudgetTokens),
+          renderConventionsText(conventions, conventionsBudgetTokens),
           `</${conventionsTag} ${conventionsPathAttribute}>`,
         ].join("\n")
 
