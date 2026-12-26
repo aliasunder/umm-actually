@@ -68,14 +68,6 @@ describe("resolveStages", () => {
       [expectedSubtleBugsPhase],
     ])
   })
-
-  it("rejects an unknown phases value naming the valid modes", () => {
-    expect(() => resolveStages("correctness,tests")).toThrow(
-      new Error(
-        'unknown phases value "correctness,tests" — valid: combined | parallel | sequential',
-      ),
-    )
-  })
 })
 
 describe("DIMENSION_CORRECTNESS_SECURITY", () => {

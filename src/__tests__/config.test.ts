@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { parse as parseYaml } from "yaml"
 import { z } from "zod"
-import { DEFAULT_DIFF_EXCLUDE_PATTERNS, parseConfig, type RawInputs } from "../config.js"
+import {
+  ACTION_INPUT_NAMES,
+  DEFAULT_DIFF_EXCLUDE_PATTERNS,
+  parseConfig,
+  type RawInputs,
+} from "../config.js"
 
 const actionManifestSchema = z.object({
   inputs: z.record(z.string(), z.object({ default: z.string().optional() })),
@@ -78,6 +83,43 @@ const makeRawInputs = (overrides: Partial<RawInputs> = {}): RawInputs => ({
   costSummary: true,
   prNumberOverride: "",
   ...overrides,
+})
+
+describe("ACTION_INPUT_NAMES", () => {
+  // Two swapped names would read each other's input without any error
+  it("maps every config key to its own input", () => {
+    expect(ACTION_INPUT_NAMES).toEqual({
+      githubToken: "github_token",
+      openrouterApiKey: "openrouter_api_key",
+      model: "model",
+      fallbackModel: "fallback_model",
+      requestTimeoutSeconds: "request_timeout_seconds",
+      reviewTimeoutSeconds: "review_timeout_seconds",
+      maxFindings: "max_findings",
+      severityThreshold: "severity_threshold",
+      conventionsFile: "conventions_file",
+      conventionsBudgetTokens: "conventions_budget_tokens",
+      phases: "phases",
+      contextBudgetTokens: "context_budget_tokens",
+      traceRelatedFiles: "trace_related_files",
+      maxScanFiles: "max_scan_files",
+      maxScanBytes: "max_scan_bytes",
+      maxRelatedFiles: "max_related_files",
+      maxRelatedDocs: "max_related_docs",
+      priorityDocs: "priority_docs",
+      excludePaths: "exclude_paths",
+      diffExcludePaths: "diff_exclude_paths",
+      respectLinguistGenerated: "respect_linguist_generated",
+      costSummary: "cost_summary",
+      prNumberOverride: "pr_number",
+    })
+  })
+
+  it("names exactly the inputs action.yml declares", () => {
+    expect(Object.values(ACTION_INPUT_NAMES).toSorted()).toEqual(
+      [...actionInputDefaults().keys()].toSorted(),
+    )
+  })
 })
 
 describe("parseConfig", () => {
@@ -175,7 +217,7 @@ describe("parseConfig", () => {
   it.each(["0", "-1", "1.5", "never"])("rejects invalid review_timeout_seconds %s", (value) => {
     expect(() => parseConfig(makeRawInputs({ reviewTimeoutSeconds: value }))).toThrow(
       new Error(
-        `invalid action inputs — reviewTimeoutSeconds: "${value}" is not a positive integer`,
+        `invalid action inputs — review_timeout_seconds: "${value}" is not a positive integer`,
       ),
     )
   })
@@ -183,7 +225,7 @@ describe("parseConfig", () => {
   it("rejects a review timeout beyond the timer limit", () => {
     expect(() => parseConfig(makeRawInputs({ reviewTimeoutSeconds: "2147484" }))).toThrow(
       new Error(
-        'invalid action inputs — reviewTimeoutSeconds: "2147484" exceeds the 2147483-second cap (2^31−1 ms timer limit)',
+        'invalid action inputs — review_timeout_seconds: "2147484" exceeds the 2147483-second cap (2^31−1 ms timer limit)',
       ),
     )
   })
@@ -204,13 +246,13 @@ describe("parseConfig", () => {
 
   it("rejects a zero max_findings", () => {
     expect(() => parseConfig(makeRawInputs({ maxFindings: "0" }))).toThrow(
-      new Error('invalid action inputs — maxFindings: "0" is not a positive integer'),
+      new Error('invalid action inputs — max_findings: "0" is not a positive integer'),
     )
   })
 
   it("rejects a non-numeric max_findings", () => {
     expect(() => parseConfig(makeRawInputs({ maxFindings: "many" }))).toThrow(
-      new Error('invalid action inputs — maxFindings: "many" is not a positive integer'),
+      new Error('invalid action inputs — max_findings: "many" is not a positive integer'),
     )
   })
 
@@ -240,16 +282,21 @@ describe("parseConfig", () => {
     expect(config.phases).toBe("combined")
   })
 
-  it("passes phases through as a string for domain validation", () => {
-    // Value validation lives in review/phases.ts resolveStages
-    const config = parseConfig(makeRawInputs({ phases: "everything" }))
+  it.each(["combined", "parallel", "sequential"])("accepts phases %s", (value) => {
+    expect(parseConfig(makeRawInputs({ phases: value })).phases).toBe(value)
+  })
 
-    expect(config.phases).toBe("everything")
+  it("rejects an unknown phases value, listing the valid modes", () => {
+    expect(() => parseConfig(makeRawInputs({ phases: "correctness,tests" }))).toThrow(
+      new Error(
+        'invalid action inputs — phases: "correctness,tests" is not one of combined | parallel | sequential',
+      ),
+    )
   })
 
   it("rejects a zero request_timeout_seconds", () => {
     expect(() => parseConfig(makeRawInputs({ requestTimeoutSeconds: "0" }))).toThrow(
-      new Error('invalid action inputs — requestTimeoutSeconds: "0" is not a positive integer'),
+      new Error('invalid action inputs — request_timeout_seconds: "0" is not a positive integer'),
     )
   })
 
@@ -262,7 +309,7 @@ describe("parseConfig", () => {
   it("rejects a request_timeout_seconds whose milliseconds exceed the timer cap", () => {
     expect(() => parseConfig(makeRawInputs({ requestTimeoutSeconds: "2147484" }))).toThrow(
       new Error(
-        'invalid action inputs — requestTimeoutSeconds: "2147484" exceeds the 2147483-second cap (2^31−1 ms timer limit)',
+        'invalid action inputs — request_timeout_seconds: "2147484" exceeds the 2147483-second cap (2^31−1 ms timer limit)',
       ),
     )
   })
@@ -273,24 +320,47 @@ describe("parseConfig", () => {
     expect(config.traceRelatedFiles).toBe(false)
   })
 
-  it("rejects an empty github token", () => {
-    expect(() => parseConfig(makeRawInputs({ githubToken: "" }))).toThrow(
-      new Error("invalid action inputs — githubToken: github_token is required"),
+  it("rejects an empty openrouter_api_key", () => {
+    expect(() => parseConfig(makeRawInputs({ openrouterApiKey: "" }))).toThrow(
+      new Error("invalid action inputs — openrouter_api_key: a value is required"),
     )
   })
 
-  it("passes severity_threshold through as a string for domain validation", () => {
-    // Value validation lives in review/finding.ts resolveSeverityThreshold —
-    // config checks shape only, same split as phases
-    const config = parseConfig(makeRawInputs({ severityThreshold: "extreme" }))
+  it("rejects an empty github_token", () => {
+    expect(() => parseConfig(makeRawInputs({ githubToken: "" }))).toThrow(
+      new Error("invalid action inputs — github_token: a value is required"),
+    )
+  })
 
-    expect(config.severityThreshold).toBe("extreme")
+  it.each(["critical", "high", "medium", "low"])("accepts severity_threshold %s", (value) => {
+    expect(parseConfig(makeRawInputs({ severityThreshold: value })).severityThreshold).toBe(value)
+  })
+
+  it("falls back to low for an empty severity_threshold", () => {
+    const config = parseConfig(makeRawInputs({ severityThreshold: "" }))
+
+    expect(config.severityThreshold).toBe("low")
+  })
+
+  it("rejects an unknown severity_threshold, listing the valid severities", () => {
+    expect(() => parseConfig(makeRawInputs({ severityThreshold: "extreme" }))).toThrow(
+      new Error(
+        'invalid action inputs — severity_threshold: "extreme" is not one of critical | high | medium | low',
+      ),
+    )
   })
 
   it("parses a provided pr_number override into a number", () => {
     const config = parseConfig(makeRawInputs({ prNumberOverride: "12" }))
 
     expect(config.prNumberOverride).toBe(12)
+  })
+
+  // A camelCase-to-snake_case conversion would name this one pr_number_override
+  it("rejects a non-numeric pr_number", () => {
+    expect(() => parseConfig(makeRawInputs({ prNumberOverride: "latest" }))).toThrow(
+      new Error('invalid action inputs — pr_number: "latest" is not a positive integer'),
+    )
   })
 
   it("parses comma-separated priority_docs into an array", () => {
@@ -381,7 +451,7 @@ describe("parseConfig", () => {
   it("rejects a non-leading none in diff_exclude_paths", () => {
     expect(() => parseConfig(makeRawInputs({ diffExcludePaths: "evals/**, none" }))).toThrow(
       new Error(
-        'invalid action inputs — diffExcludePaths: "none" disables the default list only in leading position — move it first or remove it',
+        'invalid action inputs — diff_exclude_paths: "none" disables the default list only in leading position — move it first or remove it',
       ),
     )
   })
@@ -401,7 +471,7 @@ describe("parseConfig", () => {
   it("rejects a diff_exclude_paths pattern over the wildcard cap", () => {
     expect(() => parseConfig(makeRawInputs({ diffExcludePaths: "*a*a*a*b" }))).toThrow(
       new Error(
-        'invalid action inputs — diffExcludePaths: pattern(s) exceed the wildcard cap (at most 2 "*" per path segment; "**" segments exempt): *a*a*a*b',
+        'invalid action inputs — diff_exclude_paths: pattern(s) exceed the wildcard cap (at most 2 "*" per path segment; "**" segments exempt): *a*a*a*b',
       ),
     )
   })
@@ -414,19 +484,45 @@ describe("parseConfig", () => {
 
   it("rejects a zero max_related_files", () => {
     expect(() => parseConfig(makeRawInputs({ maxRelatedFiles: "0" }))).toThrow(
-      new Error('invalid action inputs — maxRelatedFiles: "0" is not a positive integer'),
+      new Error('invalid action inputs — max_related_files: "0" is not a positive integer'),
+    )
+  })
+
+  it("rejects a zero conventions_budget_tokens", () => {
+    expect(() => parseConfig(makeRawInputs({ conventionsBudgetTokens: "0" }))).toThrow(
+      new Error('invalid action inputs — conventions_budget_tokens: "0" is not a positive integer'),
+    )
+  })
+
+  it("rejects a zero context_budget_tokens", () => {
+    expect(() => parseConfig(makeRawInputs({ contextBudgetTokens: "0" }))).toThrow(
+      new Error('invalid action inputs — context_budget_tokens: "0" is not a positive integer'),
+    )
+  })
+
+  it("rejects a zero max_scan_files", () => {
+    expect(() => parseConfig(makeRawInputs({ maxScanFiles: "0" }))).toThrow(
+      new Error('invalid action inputs — max_scan_files: "0" is not a positive integer'),
+    )
+  })
+
+  it("rejects a zero max_scan_bytes", () => {
+    expect(() => parseConfig(makeRawInputs({ maxScanBytes: "0" }))).toThrow(
+      new Error('invalid action inputs — max_scan_bytes: "0" is not a positive integer'),
     )
   })
 
   it("rejects a zero max_related_docs", () => {
     expect(() => parseConfig(makeRawInputs({ maxRelatedDocs: "0" }))).toThrow(
-      new Error('invalid action inputs — maxRelatedDocs: "0" is not a positive integer'),
+      new Error('invalid action inputs — max_related_docs: "0" is not a positive integer'),
     )
   })
 
   it("aggregates multiple input errors into one message", () => {
     expect(() => parseConfig(makeRawInputs({ githubToken: "", maxFindings: "-1" }))).toThrow(
-      /githubToken: github_token is required.*maxFindings/,
+      new Error(
+        'invalid action inputs — github_token: a value is required; max_findings: "-1" is not a positive integer',
+      ),
     )
   })
 })

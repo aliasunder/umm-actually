@@ -46,13 +46,8 @@ import {
   findAbsentPriorityDocs,
   findInContextPriorityDocs,
 } from "./review/context-notes.js"
-import {
-  resolveSeverityThreshold,
-  type AttributedFinding,
-  type Finding,
-  type FindingSeverity,
-} from "./review/finding.js"
-import { resolveStages, type ReviewPhase, type ReviewStage } from "./review/phases.js"
+import type { AttributedFinding, Finding } from "./review/finding.js"
+import { resolveStages, type ReviewPhase } from "./review/phases.js"
 import {
   buildPassMessage,
   buildSystemPrompt,
@@ -1069,13 +1064,9 @@ const runReviewPipeline = async (
   {
     deps,
     prContext,
-    severityThreshold,
-    stages,
   }: {
     deps: OrchestrateDeps
     prContext: PrContext
-    severityThreshold: FindingSeverity
-    stages: ReviewStage[]
   },
   logger: Logger,
 ): Promise<OrchestrateResult> => {
@@ -1218,7 +1209,7 @@ const runReviewPipeline = async (
     })
   }
   const phaseOutcomes = await runStages(
-    { stages, runPhase, remainingReviewMs: deps.remainingReviewMs },
+    { stages: resolveStages(config.phases), runPhase, remainingReviewMs: deps.remainingReviewMs },
     logger,
   )
   const completedPhases = phaseOutcomes.filter((outcome) => outcome.status === "completed")
@@ -1309,7 +1300,7 @@ const runReviewPipeline = async (
 
   const { selected, droppedBelowThreshold, droppedAsOverlapping, droppedByCap } = selectFindings({
     findings: newFindings,
-    severityThreshold,
+    severityThreshold: config.severityThreshold,
     maxFindings: config.maxFindings,
   })
 
@@ -1463,10 +1454,6 @@ export const orchestrate = async (
 ): Promise<OrchestrateResult> => {
   const { config, githubClient } = deps
 
-  // Invalid settings throw here, before any network call
-  const severityThreshold = resolveSeverityThreshold(config.severityThreshold)
-  const stages = resolveStages(config.phases)
-
   logger.info("review settings from action inputs", {
     model: config.model,
     fallbackModel: config.fallbackModel,
@@ -1541,7 +1528,7 @@ export const orchestrate = async (
       : null
 
   try {
-    const result = await runReviewPipeline({ deps, prContext, severityThreshold, stages }, logger)
+    const result = await runReviewPipeline({ deps, prContext }, logger)
     const completion = resolveCheckRunCompletion({
       result,
       costSummaryMarkdown: config.costSummary ? result.costSummaryMarkdown : null,

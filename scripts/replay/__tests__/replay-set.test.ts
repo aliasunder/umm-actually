@@ -285,7 +285,9 @@ describe("replaySet", () => {
         },
       }),
     ).rejects.toThrow(
-      new Error('unknown phases value "paralel" — valid: combined | parallel | sequential'),
+      new Error(
+        'invalid action inputs — phases: "paralel" is not one of combined | parallel | sequential',
+      ),
     )
     expect(started).toEqual([])
   })
@@ -307,7 +309,7 @@ describe("replaySet", () => {
         },
       }),
     ).rejects.toThrow(
-      new Error('invalid action inputs — contextBudgetTokens: "many" is not a positive integer'),
+      new Error('invalid action inputs — context_budget_tokens: "many" is not a positive integer'),
     )
     expect(started).toEqual([])
   })

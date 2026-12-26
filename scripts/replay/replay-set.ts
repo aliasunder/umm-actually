@@ -3,8 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseConfig, type ActionConfig } from "../../src/config.js"
 import { describeError, type Logger } from "../../src/logger.js"
-import { resolveSeverityThreshold } from "../../src/review/finding.js"
-import { resolveStages } from "../../src/review/phases.js"
 import { assertComparable, type ReplayRun } from "./compare-results.js"
 import type { ReplayedCase } from "./replay-case.js"
 import type {
@@ -20,7 +18,7 @@ import type {
 const CONCURRENT_CASES = 4
 
 const toActionConfig = (inputs: ReviewInputs, openrouterApiKey: string): ActionConfig => {
-  const config = parseConfig({
+  return parseConfig({
     // The engine's config requires a token; a replay never sends it anywhere
     githubToken: "unused",
     openrouterApiKey,
@@ -47,11 +45,6 @@ const toActionConfig = (inputs: ReviewInputs, openrouterApiKey: string): ActionC
     respectLinguistGenerated: inputs.respectLinguistGenerated,
     costSummary: inputs.costSummary,
   })
-
-  // parseConfig checks these two for shape only
-  resolveStages(config.phases)
-  resolveSeverityThreshold(config.severityThreshold)
-  return config
 }
 
 const hashCase = (reviewCase: ReviewCase): string => {
