@@ -27,7 +27,7 @@ const SNAP_DISTANCE = 3
  *  anchor-shaped string earlier in the body (e.g. model text quoting one)
  *  must not win the extraction, or it would suppress future findings at
  *  whatever location it names. Group 1 is the dedup key. */
-const ANCHOR_PATTERN = /<!-- umm-actually:(.+?) -->\s*$/
+export const ANCHOR_PATTERN = /<!-- umm-actually:(.+?) -->\s*$/
 
 /**
  * Findings within this many lines of an existing anchor in the same
@@ -182,32 +182,37 @@ const isTitleDuplicate = ({
   )
 }
 
-export type DuplicateTier = "positional" | "content" | "title"
+/** The dedup tier that matched, and the posted finding it matched. */
+export type DuplicateMatch = {
+  tier: "positional" | "content" | "title"
+  anchor: AnchorEntry
+}
 
-/** Returns which dedup tier matched, or null if the finding is new.
- *  Checked most-constrained first so the tightest match wins. */
-export const classifyDuplicate = (
+/** Returns null if the finding is new. Tiers are checked most-constrained
+ *  first, so the strictest tier that matches wins. Within a tier the first
+ *  matching anchor is returned, even when another one is nearer. */
+export const findDuplicateMatch = (
   finding: AnchorEntry,
   anchors: AnchorEntry[],
-): DuplicateTier | null => {
+): DuplicateMatch | null => {
   // Separate passes enforce global tier precedence: a positional match on
   // ANY anchor outranks a content match on ANY anchor, and content outranks
   // title. A single loop returning the first hit would let tier ordering
   // depend on anchor iteration order.
-  for (const anchor of anchors) {
-    if (isPositionalDuplicate({ finding, anchor })) return "positional"
-  }
-  for (const anchor of anchors) {
-    if (isContentDuplicate({ finding, anchor })) return "content"
-  }
-  for (const anchor of anchors) {
-    if (isTitleDuplicate({ finding, anchor })) return "title"
-  }
+  const positionalMatch = anchors.find((anchor) => isPositionalDuplicate({ finding, anchor }))
+
+  if (positionalMatch) return { tier: "positional", anchor: positionalMatch }
+
+  const contentMatch = anchors.find((anchor) => isContentDuplicate({ finding, anchor }))
+
+  if (contentMatch) return { tier: "content", anchor: contentMatch }
+
+  const titleMatch = anchors.find((anchor) => isTitleDuplicate({ finding, anchor }))
+
+  if (titleMatch) return { tier: "title", anchor: titleMatch }
+
   return null
 }
-
-export const isDuplicateFinding = (finding: AnchorEntry, anchors: AnchorEntry[]): boolean =>
-  classifyDuplicate(finding, anchors) !== null
 
 /** Collapses positionally overlapping anchors for the tracked-findings
  *  count. Uses positional dedup only — content similarity must not

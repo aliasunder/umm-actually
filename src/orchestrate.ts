@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { posix } from "node:path"
+import { DateTime } from "luxon"
 import parseDiff from "parse-diff"
 import type { ActionConfig } from "./config.js"
 import { computeCommentableLines, newFilePath } from "./diff/commentable-lines.js"
@@ -27,7 +28,8 @@ import {
   buildStatusComment,
   coalesceAnchors,
   extractAnchors,
-  classifyDuplicate,
+  ANCHOR_PATTERN,
+  findDuplicateMatch,
   mapFindingsToReview,
   renderBeyondDiffFinding,
   renderRejectedPathFinding,
@@ -58,6 +60,7 @@ import {
   conventionsRenderInFull,
   estimateTokens,
   generateDelimiterNonce,
+  type PriorBotComment,
   type PromptFile,
 } from "./review/prompt.js"
 import { filterNonFindings } from "./review/filter-non-findings.js"
@@ -91,7 +94,7 @@ export type ReviewContext = {
   relatedDocs: PromptFile[]
   annotatedDiff: string
   priorFindings: Finding[]
-  priorBotComments: string[]
+  priorBotComments: PriorBotComment[]
 }
 
 export type GenerateFindings = (reviewContext: ReviewContext) => Promise<StructuredReviewResult>
@@ -128,16 +131,17 @@ export type OrchestrateDeps = {
   registerCancellationCleanup?: (cleanup: () => Promise<void>) => () => void
 }
 
-/** Bounds token cost of prior bot comments in the prompt (~200 tokens each). */
-const PRIOR_COMMENT_CAP = 30
+/** Bounds the token cost of prior bot comments in the prompt. A finding runs to
+ *  about 300 tokens and a reply to about 85, so 100 answered findings take
+ *  roughly 39,000, on top of contextBudgetTokens. */
+const PRIOR_COMMENT_CAP = 100
 
 /** Strips the trailing dedup anchor from a comment body so the model
  *  doesn't see the dedup infrastructure in the prior-comments section. */
 const stripAnchorComment = (body: string): string => {
-  /** The hidden `<!-- umm-actually:… -->` anchor at the end of a comment,
-   *  plus the newlines before it. */
-  const TRAILING_ANCHOR_PATTERN = /\n*<!-- umm-actually:.+? -->\s*$/
-  return body.replace(TRAILING_ANCHOR_PATTERN, "")
+  // trimEnd removes the newlines before the anchor, because a pattern that starts
+  // with `\n*` takes quadratic time on a long run of newlines
+  return body.replace(ANCHOR_PATTERN, "").trimEnd()
 }
 
 /** detail carries multi-line context (e.g. the excluded-file list) that
@@ -153,13 +157,41 @@ const buildSkipBody = ({
   return `**umm-actually** — review skipped\n\n${reason}${detailSection}\n\n---\n*umm-actually*`
 }
 
-type InlineCommentState = {
-  anchors: AnchorEntry[]
-  commentBodies: string[]
+/** A prior bot comment with the time it was posted, an ISO 8601 string in UTC. */
+type DatedBotComment = PriorBotComment & { createdAt: string }
+
+/** The newest prior bot comments, oldest first, without their dedup anchors.
+ *  Inline and issue comments are ordered together, so neither kind is cut
+ *  before the other. */
+const selectPriorBotComments = (
+  comments: ReadonlyArray<DatedBotComment>,
+  logger: Logger,
+): PriorBotComment[] => {
+  const commentsOldestFirst = comments.toSorted((left, right) => {
+    return (
+      DateTime.fromISO(left.createdAt).toMillis() - DateTime.fromISO(right.createdAt).toMillis()
+    )
+  })
+  const newestComments = commentsOldestFirst.slice(-PRIOR_COMMENT_CAP)
+
+  if (newestComments.length < commentsOldestFirst.length) {
+    logger.info("oldest prior bot comments left out of the prompt", {
+      sentCount: newestComments.length,
+      leftOutCount: commentsOldestFirst.length - newestComments.length,
+    })
+  }
+
+  return newestComments.map(({ body, thread }) => ({ body: stripAnchorComment(body), thread }))
 }
 
-/** Anchors and raw bodies from the bot's inline review comments. Empty on
- *  fetch failure — findings then post as new; duplicates beat losing them. */
+type InlineCommentState = {
+  anchors: AnchorEntry[]
+  comments: DatedBotComment[]
+}
+
+/** Anchors, bodies and threads of the bot's inline review comments. When the
+ *  fetch fails, the run knows no earlier inline finding and no reply, so a
+ *  finding can post again. A duplicate beats losing a finding. */
 const fetchInlineCommentState = async (
   { githubClient, prNumber }: { githubClient: GithubClient; prNumber: number },
   logger: Logger,
@@ -170,26 +202,35 @@ const fetchInlineCommentState = async (
     })
     return {
       anchors: extractAnchors(existingComments),
-      commentBodies: existingComments.map((comment) => comment.body),
+      comments: existingComments.map(
+        ({ body, createdAt, path, line, isResolved, maintainerReplies }) => ({
+          body,
+          createdAt,
+          // originalLine stays out, because an old line number would point the model
+          // at other code
+          thread: { path, line, isResolved, maintainerReplies },
+        }),
+      ),
     }
   } catch (fetchError) {
     logger.warn("failed to fetch inline comments — treating their findings as new", {
       error: describeError(fetchError),
     })
-    return { anchors: [], commentBodies: [] }
+    return { anchors: [], comments: [] }
   }
 }
 
 type IssueCommentState = {
   statusCommentExists: boolean
   anchors: AnchorEntry[]
-  findingBodies: string[]
+  findingComments: DatedBotComment[]
 }
 
 /** The bot's issue comments carry the rest of the cross-run state: the
  *  status comment's presence (the first-run signal) and dedup anchors from
  *  finding issue comments (anchor-line positions — issue comments aren't
- *  line-tracked). Fails open to a first run. */
+ *  line-tracked). When the fetch fails, the run continues as if the bot had posted
+ *  no issue comments, so a standalone finding can post again. */
 const fetchIssueCommentState = async (
   { githubClient, prNumber }: { githubClient: GithubClient; prNumber: number },
   logger: Logger,
@@ -215,13 +256,13 @@ const fetchIssueCommentState = async (
           originalLine: null,
         })),
       ),
-      findingBodies: findingComments.map((comment) => comment.body),
+      findingComments: findingComments.map((comment) => ({ ...comment, thread: null })),
     }
   } catch (fetchError) {
     logger.warn("failed to fetch issue comments — treating as a first run", {
       error: describeError(fetchError),
     })
-    return { statusCommentExists: false, anchors: [], findingBodies: [] }
+    return { statusCommentExists: false, anchors: [], findingComments: [] }
   }
 }
 
@@ -1149,8 +1190,9 @@ const runReviewPipeline = async (
       logger,
     )
 
-  // Prior bot comments go into the prompt, so the model sees what is already
-  // posted and skips conceptual duplicates. Positional dedup uses them too
+  // Prior bot comments go into the prompt with the maintainers' replies, so the
+  // model sees what is already posted or settled. The duplicate check further down
+  // reads the anchors instead, which cover the comments the cap leaves out too
   const inlineState = await fetchInlineCommentState(
     { githubClient, prNumber: prContext.prNumber },
     logger,
@@ -1159,9 +1201,10 @@ const runReviewPipeline = async (
     { githubClient, prNumber: prContext.prNumber },
     logger,
   )
-  const priorBotComments = [...inlineState.commentBodies, ...issueState.findingBodies]
-    .map(stripAnchorComment)
-    .slice(-PRIOR_COMMENT_CAP)
+  const priorBotComments = selectPriorBotComments(
+    [...inlineState.comments, ...issueState.findingComments],
+    logger,
+  )
 
   // Each phase makes one model call, and the stages run in order
   const runPhase: RunPhase = ({ phase, priorFindings }) => {
@@ -1231,20 +1274,23 @@ const runReviewPipeline = async (
   const newFindings: AttributedFinding[] = []
   const dedupCounts = { positional: 0, content: 0, title: 0 }
   for (const finding of realFindings) {
-    const tier = classifyDuplicate(finding, existingAnchors)
+    const duplicateMatch = findDuplicateMatch(finding, existingAnchors)
 
-    if (tier) {
+    if (duplicateMatch) {
+      const { tier, anchor: duplicateOf } = duplicateMatch
       dedupCounts[tier]++
-      // Positional is the common case and would be noisy — log only the
-      // higher tiers, which need the title evidence for diagnosis.
-      if (tier === "content" || tier === "title") {
-        logger.info(`${tier}-tier dedup suppressed finding`, {
-          file: finding.file,
-          line: finding.line,
-          category: finding.category,
-          title: finding.title,
-        })
-      }
+
+      // Logged for every tier, because nothing else in the default log names a fix
+      // that did not work. The prompt lets the model report a finding again when
+      // its reply says "fixed" but the defect is still there, and this check then
+      // drops it as already posted
+      logger.info(`${tier}-tier dedup suppressed finding`, {
+        file: finding.file,
+        line: finding.line,
+        category: finding.category,
+        title: finding.title,
+        duplicateOf,
+      })
     } else {
       newFindings.push(finding)
     }

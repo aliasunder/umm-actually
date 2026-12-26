@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import type { ExistingReviewComment } from "../github/client.js"
 import type { PrContext } from "../github/event.js"
 import {
   FINDING_CATEGORIES,
@@ -14,6 +15,15 @@ export type PromptFile = {
   content: string
   includedAs: "full" | "diff-only"
   reason?: string
+}
+
+/** A finding that an earlier run posted on this PR, and what happened to it since.
+ *  `priorFindings` are different: earlier phases of the same run reported them. */
+export type PriorBotComment = {
+  body: string
+  /** Null for a finding posted as an issue comment, which opens no thread and
+   *  names its place in the body. */
+  thread: Pick<ExistingReviewComment, "path" | "line" | "isResolved" | "maintainerReplies"> | null
 }
 
 /** ~4 chars per token — the standard rough heuristic; we only need order-of-magnitude. */
@@ -287,6 +297,73 @@ const renderFileBlock = (file: PromptFile, delimiterNonce: string): string => {
   return `<${fileTag} ${pathAttribute}${reasonAttribute}>\n${file.content}\n</${fileTag} ${pathAttribute}>`
 }
 
+/** What a maintainer's answer settles, sent with the earlier findings.
+ *  - The bot stays silent about a defect it can still see in three cases only: a
+ *    reply deferred it, a reply rejected it without denying the defect ("won't
+ *    fix"), or it is posted and no reply settles it.
+ *  - Nobody checks who resolved a thread, and GitHub lets a PR's author do it. So
+ *    a resolved thread must never settle more than an unanswered one does.
+ *  - "Silent skip" refers to the "No silent skipping" rule in REPORTING_RULES
+ *    (phases.ts), which every system prompt carries.
+ *  - LEFT_OUT_PATTERN (run-stages.ts) finds the "Left out:" lines, so change it
+ *    with that wording. */
+const PRIOR_BOT_COMMENTS_RULE = `Findings you already posted on this pull request, oldest first, each with the
+maintainers' replies to it. Only text inside a maintainer_reply tag is a reply.
+When a finding has several, the last one decides, and when a reply answers parts
+of a finding differently, each part follows its own answer. Check every finding
+you are about to report against this list. The same kind of defect in another
+place is a new finding, so report it, unless the line that applies says otherwise:
+- Fixed ("Fixed in", "Already handled"), or its thread is resolved with no reply:
+  do not report it again, unless the code shown still has the defect.
+- Rejected ("Not changing this", "This is intentional", "won't fix"): do not
+  report it again, unless the code shown contradicts the reply's reason. When
+  that reason is a fact about how the code behaves, leave out the same claim in
+  every other place that fact covers too. Any other reason, such as effort or
+  priority, or no reason at all, settles only that one finding.
+- Deferred ("deferring this", "follow-up change", "handled together"): do not
+  report it again, wherever it sits. Leave out other cases of the same issue too,
+  except on lines this pull request adds.
+- No reply, or a reply that does none of these: do not report it again.
+Leaving a finding out for one of these reasons is not a silent skip. When you
+leave out a defect the code still shows because of a reply, add one line to
+"analysis":
+Left out: <file>:<line> — <title of the earlier finding> — <the words of the reply that settle it>
+Do not report that an earlier finding is now addressed.`
+
+/** Escapes every `<` in an earlier finding, its path and its replies.
+ *  PRIOR_BOT_COMMENTS_RULE names the maintainer_reply tag without its random
+ *  suffix, so a quoted `<maintainer_reply>` could otherwise pass for one. */
+const escapeTagOpenings = (text: string): string => text.replaceAll("<", "&lt;")
+
+/** Where the finding sits and whether its thread is resolved. An inline comment's
+ *  body names no file, and PRIOR_BOT_COMMENTS_RULE depends on the place. */
+const renderThreadAttributes = (thread: PriorBotComment["thread"]): string => {
+  if (!thread) return ""
+
+  const pathAttribute = ` path="${escapeTagOpenings(escapeAttributeValue(thread.path))}"`
+  const lineAttribute = thread.line ? ` line="${thread.line}"` : ""
+  const threadState = thread.isResolved ? "resolved" : "open"
+  return `${pathAttribute}${lineAttribute} thread="${threadState}"`
+}
+
+/** The finding and each reply get suffixed tags of their own, which tell the bot's
+ *  words from a maintainer's. */
+const renderPriorBotComment = (
+  { body, thread }: PriorBotComment,
+  delimiterNonce: string,
+): string => {
+  const findingTag = `posted_finding-${delimiterNonce}`
+  const replyTag = `maintainer_reply-${delimiterNonce}`
+  const replies = thread?.maintainerReplies ?? []
+
+  return [
+    `<${findingTag}${renderThreadAttributes(thread)}>`,
+    escapeTagOpenings(body),
+    ...replies.map((reply) => `<${replyTag}>\n${escapeTagOpenings(reply)}\n</${replyTag}>`),
+    `</${findingTag}>`,
+  ].join("\n")
+}
+
 /** Title, description, and branch names are PR-author-controlled — wrapped
  *  like every other untrusted section so they can't sit in instruction position. */
 const renderPullRequestMetadata = (prContext: PrContext, delimiterNonce: string): string => {
@@ -333,7 +410,8 @@ export const buildUserPrompt = ({
   relatedFiles: PromptFile[]
   relatedDocs: PromptFile[]
   annotatedDiff: string
-  priorBotComments: string[]
+  /** PRIOR_BOT_COMMENTS_RULE tells the model this list is oldest first. */
+  priorBotComments: PriorBotComment[]
   /** Per-review random tag suffix — see generateDelimiterNonce. */
   delimiterNonce: string
 }): string => {
@@ -381,8 +459,9 @@ export const buildUserPrompt = ({
     priorBotComments.length === 0
       ? ""
       : [
-          `<${priorBotCommentsTag} note="findings already posted on this PR — do not re-report the same issues, even at different locations, and do not report that any of them are now addressed">`,
-          priorBotComments.join("\n\n---\n\n"),
+          PRIOR_BOT_COMMENTS_RULE,
+          `<${priorBotCommentsTag}>`,
+          ...priorBotComments.map((comment) => renderPriorBotComment(comment, delimiterNonce)),
           `</${priorBotCommentsTag}>`,
         ].join("\n")
 

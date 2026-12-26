@@ -432,4 +432,68 @@ describe("runStages", () => {
       },
     ])
   })
+
+  describe("the findings a model says it left out", () => {
+    const LEFT_OUT_MESSAGE = "findings the model says it left out"
+
+    it.each([
+      {
+        label: "on a line of its own",
+        analysis: [
+          "src/a.ts: traced greet",
+          "- Left out: src/a.ts:4 — Close the handle — Fixed in abc1234",
+          "Left out: src/b.ts:9 — Escape the name — Won't fix.",
+          "src/c.ts: nothing to report",
+        ].join("\n"),
+        leftOutEntries: [
+          "Left out: src/a.ts:4 — Close the handle — Fixed in abc1234",
+          "Left out: src/b.ts:9 — Escape the name — Won't fix.",
+        ],
+      },
+      {
+        label: "inside a one-line analysis",
+        analysis:
+          "src/a.ts: traced greet. Left out: src/a.ts:4 — Close the handle — Fixed in abc1234 left out: src/b.ts:9 — Escape the name — Won't fix.",
+        leftOutEntries: [
+          "Left out: src/a.ts:4 — Close the handle — Fixed in abc1234",
+          "left out: src/b.ts:9 — Escape the name — Won't fix.",
+        ],
+      },
+      {
+        label: "cut at 300 characters when the rest of the analysis follows",
+        analysis: `Left out: src/a.ts:4 — Close the handle${" and more".repeat(100)}`,
+        leftOutEntries: [`Left out: src/a.ts:4 — Close the handle${" and more".repeat(29)}`],
+      },
+      {
+        // The text before the emoji is 299 characters, so the cut falls between
+        // the emoji's two UTF-16 code units
+        label: "with a replacement character when the cut splits an emoji",
+        analysis: `Left out: src/a.ts:4 — ${"x".repeat(276)}😀 and more`,
+        leftOutEntries: [`Left out: src/a.ts:4 — ${"x".repeat(276)}\uFFFD`],
+      },
+    ])("logs each one $label", async ({ analysis, leftOutEntries }) => {
+      const logger = createTestLogger()
+      const { runPhase } = makeRunPhase({
+        a: () => makeResult({ review: { analysis, findings: [] } }),
+      })
+
+      await runStages({ stages: [[phaseA]], runPhase }, logger)
+
+      expect(logsWithMessage(logger, LEFT_OUT_MESSAGE)).toEqual([
+        { level: "info", message: LEFT_OUT_MESSAGE, data: { phase: "a", leftOutEntries } },
+      ])
+    })
+
+    it("logs nothing when the analysis names none", async () => {
+      const logger = createTestLogger()
+      const { runPhase } = makeRunPhase({
+        a: () => makeResult({ review: { analysis: "nothing was left out here", findings: [] } }),
+      })
+
+      await runStages({ stages: [[phaseA]], runPhase }, logger)
+
+      expect(logsWithMessage(logger, "review phase completed")).toHaveLength(1)
+      expect(logsWithMessage(logger, LEFT_OUT_MESSAGE)).toEqual([])
+    })
+  })
 })

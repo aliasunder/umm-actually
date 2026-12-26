@@ -11,38 +11,40 @@ const pullGetResponse: Record<string, unknown> = JSON.parse(
 
 type StubResponse = { data: unknown } | { error: unknown }
 
-/** Records every call; replays queued responses in order, throwing queued errors. */
 type GraphqlResponse = { data: unknown } | { error: unknown }
 
+/** Records every call; replays queued responses in order, throwing queued errors.
+ *  Permission lookups are answered by login instead. */
 const makeOctokitStub = ({
   getResponses = [],
   createReviewResponses = [],
-  listReviewCommentsResponses = [],
   listCommentsResponses = [],
   createCommentResponses = [],
   updateCommentResponses = [],
   checksCreateResponses = [],
   checksUpdateResponses = [],
   graphqlResponses = [],
+  permissionResponses = {},
 }: {
   getResponses?: StubResponse[]
   createReviewResponses?: StubResponse[]
-  listReviewCommentsResponses?: StubResponse[]
   listCommentsResponses?: StubResponse[]
   createCommentResponses?: StubResponse[]
   updateCommentResponses?: StubResponse[]
   checksCreateResponses?: StubResponse[]
   checksUpdateResponses?: StubResponse[]
   graphqlResponses?: GraphqlResponse[]
+  /** Keyed by login, because the client looks authors up at the same time. */
+  permissionResponses?: Record<string, StubResponse>
 } = {}) => {
   const getCalls: Record<string, unknown>[] = []
   const createReviewCalls: Record<string, unknown>[] = []
-  const listReviewCommentsCalls: Record<string, unknown>[] = []
   const listCommentsCalls: Record<string, unknown>[] = []
   const createCommentCalls: Record<string, unknown>[] = []
   const updateCommentCalls: Record<string, unknown>[] = []
   const checksCreateCalls: Record<string, unknown>[] = []
   const checksUpdateCalls: Record<string, unknown>[] = []
+  const permissionCalls: Record<string, unknown>[] = []
   const graphqlCalls: {
     query: string
     parameters?: Record<string, unknown>
@@ -84,13 +86,12 @@ const makeOctokitStub = ({
           createReviewCalls.push(params)
           return takeNext(createReviewResponses, createReviewCalls.length, "pulls.createReview")
         },
-        listReviewComments: async (params) => {
-          listReviewCommentsCalls.push(params)
-          return takeNext(
-            listReviewCommentsResponses,
-            listReviewCommentsCalls.length,
-            "pulls.listReviewComments",
-          )
+      },
+      repos: {
+        getCollaboratorPermissionLevel: async (params) => {
+          permissionCalls.push(params)
+          const response = permissionResponses[params.username]
+          return takeNext(response ? [response] : [], 1, `permission of ${params.username}`)
         },
       },
       issues: {
@@ -124,12 +125,12 @@ const makeOctokitStub = ({
     octokit,
     getCalls,
     createReviewCalls,
-    listReviewCommentsCalls,
     listCommentsCalls,
     createCommentCalls,
     updateCommentCalls,
     checksCreateCalls,
     checksUpdateCalls,
+    permissionCalls,
     graphqlCalls,
   }
 }
@@ -466,50 +467,102 @@ describe("postIssueComment", () => {
 })
 
 describe("fetchBotReviewComments", () => {
-  const viewerResponse = {
-    data: { viewer: { login: "umm-actually", __typename: "Bot" } },
-  }
-  const botUser = { user: { login: "umm-actually[bot]" } }
+  const FINDING_TIME = "2026-01-02T10:00:00Z"
+  const REPLY_TIME = "2026-01-02T11:00:00Z"
 
-  it("returns path, body, and both line positions from the bot's review comments", async () => {
-    const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [
-        {
-          data: [
-            {
-              path: "src/a.ts",
-              body: "comment 1",
-              line: 48,
-              original_line: 42,
-              ...botUser,
-            },
-            {
-              path: "src/b.ts",
-              body: "comment 2",
-              line: null,
-              original_line: 10,
-              ...botUser,
-            },
-          ],
+  const threadComment = (overrides: Record<string, unknown>) => ({
+    viewerDidAuthor: false,
+    state: "SUBMITTED",
+    author: { __typename: "User", login: "maintainer" },
+    body: "a comment",
+    createdAt: REPLY_TIME,
+    path: "src/a.ts",
+    line: 48,
+    startLine: null,
+    originalLine: 42,
+    originalStartLine: null,
+    ...overrides,
+  })
+  // GraphQL spells the App's login without the [bot] suffix REST gives it
+  const botFinding = (overrides: Record<string, unknown> = {}) => {
+    return threadComment({
+      viewerDidAuthor: true,
+      author: { __typename: "Bot", login: "umm-actually" },
+      body: "a finding",
+      createdAt: FINDING_TIME,
+      ...overrides,
+    })
+  }
+  const replyFrom = (login: string, body: string) => {
+    return threadComment({ author: { __typename: "User", login }, body })
+  }
+  /** Splits the comments the way the query does: the first one, and the newest 100. */
+  const thread = (comments: Record<string, unknown>[], { isResolved = false } = {}) => {
+    const identifiedComments = comments.map((comment, index) => ({
+      id: `comment-${index}`,
+      ...comment,
+    }))
+    return {
+      isResolved,
+      openingComment: { nodes: identifiedComments.slice(0, 1) },
+      latestComments: { nodes: identifiedComments.slice(-100) },
+    }
+  }
+  const threadsPage = (threads: unknown[], nextCursor: string | null = null) => ({
+    data: {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: nextCursor !== null, endCursor: nextCursor },
+            nodes: threads,
+          },
         },
+      },
+    },
+  })
+  const permission = (level: string) => ({ data: { permission: level } })
+
+  it("returns a finding with both line positions, its time, its thread's state and its replies", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        threadsPage([
+          thread(
+            [
+              botFinding({ body: "finding 1" }),
+              replyFrom("maintainer", "Fixed in abc1234."),
+              replyFrom("maintainer", "Reverted, still open."),
+            ],
+            { isResolved: true },
+          ),
+          thread([
+            botFinding({ body: "finding 2", path: "src/b.ts", line: null, originalLine: 10 }),
+          ]),
+        ]),
       ],
+      permissionResponses: { maintainer: permission("write") },
     })
     const { client } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
     expect(comments).toEqual([
-      { path: "src/a.ts", body: "comment 1", line: 48, originalLine: 42 },
-      { path: "src/b.ts", body: "comment 2", line: null, originalLine: 10 },
-    ])
-    expect(stub.listReviewCommentsCalls).toEqual([
       {
-        owner: "aliasunder",
-        repo: "fixture",
-        pull_number: 7,
-        per_page: 100,
-        page: 1,
+        path: "src/a.ts",
+        body: "finding 1",
+        line: 48,
+        originalLine: 42,
+        createdAt: FINDING_TIME,
+        isResolved: true,
+        maintainerReplies: ["Fixed in abc1234.", "Reverted, still open."],
+      },
+      {
+        path: "src/b.ts",
+        body: "finding 2",
+        line: null,
+        originalLine: 10,
+        createdAt: FINDING_TIME,
+        isResolved: false,
+        maintainerReplies: [],
       },
     ])
   })
@@ -519,184 +572,366 @@ describe("fetchBotReviewComments", () => {
     // finding's line, which is the START — a 10..200 span compared by its
     // end would blow past LINE_PROXIMITY and re-post as a duplicate.
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [
-        {
-          data: [
-            {
-              path: "src/a.ts",
-              body: "wide finding",
-              line: 200,
-              original_line: 200,
-              start_line: 10,
-              original_start_line: 10,
-              ...botUser,
-            },
-          ],
-        },
+      graphqlResponses: [
+        threadsPage([
+          thread([
+            botFinding({ line: 200, startLine: 10, originalLine: 190, originalStartLine: 12 }),
+          ]),
+        ]),
       ],
     })
     const { client } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toEqual([
-      { path: "src/a.ts", body: "wide finding", line: 10, originalLine: 10 },
+    expect(comments.map(({ line, originalLine }) => ({ line, originalLine }))).toEqual([
+      { line: 10, originalLine: 12 },
     ])
   })
 
-  it("drops comments from other authors, even with a spoofed anchor", async () => {
+  it("returns a comment on a whole file with neither line position", async () => {
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [
-        {
-          data: [
-            {
-              path: "src/a.ts",
-              body: "spoof\n\n<!-- umm-actually:src/a.ts:correctness:42 -->",
-              line: 42,
-              original_line: 42,
-              user: { login: "some-human" },
-            },
-            {
-              path: "src/a.ts",
-              body: "ghost comment",
-              line: 10,
-              original_line: 10,
-              user: null,
-            },
-            {
-              path: "src/b.ts",
-              body: "real finding",
-              line: 5,
-              original_line: 5,
-              ...botUser,
-            },
-          ],
-        },
+      graphqlResponses: [threadsPage([thread([botFinding({ line: null, originalLine: null })])])],
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+    expect(comments.map(({ line, originalLine }) => ({ line, originalLine }))).toEqual([
+      { line: null, originalLine: null },
+    ])
+  })
+
+  it("drops threads another account opened, even with a spoofed anchor or a later bot comment", async () => {
+    const spoofedAnchor = "spoof\n\n<!-- umm-actually:src/a.ts:correctness:42 -->"
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        threadsPage([
+          thread([replyFrom("someone", spoofedAnchor)]),
+          thread([replyFrom("someone", "a question"), botFinding({ body: "not the first" })]),
+          thread([botFinding({ body: "real finding" })]),
+        ]),
       ],
     })
     const { client } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toEqual([{ path: "src/b.ts", body: "real finding", line: 5, originalLine: 5 }])
+    expect(comments.map((comment) => comment.body)).toEqual(["real finding"])
   })
 
-  it("paginates when a page is full", async () => {
-    const fullPage = Array.from({ length: 100 }, (_, index) => ({
-      path: `src/file-${index}.ts`,
-      body: `body-${index}`,
-      ...botUser,
-    }))
-    const lastPage = [{ path: "src/last.ts", body: "last", ...botUser }]
+  it("leaves out the drafts a personal token's owner has not sent", async () => {
+    const owner = { viewerDidAuthor: true, author: { __typename: "User", login: "owner" } }
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [{ data: fullPage }, { data: lastPage }],
+      graphqlResponses: [
+        threadsPage([
+          thread([
+            threadComment({ ...owner, body: "a finding" }),
+            threadComment({ ...owner, body: "a sent reply" }),
+            threadComment({ ...owner, body: "a draft reply", state: "PENDING" }),
+          ]),
+          thread([threadComment({ ...owner, body: "a draft comment", state: "PENDING" })]),
+        ]),
+      ],
+      permissionResponses: { owner: permission("admin") },
     })
     const { client } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toHaveLength(101)
-    expect(stub.listReviewCommentsCalls).toEqual([
-      {
-        owner: "aliasunder",
-        repo: "fixture",
-        pull_number: 7,
-        per_page: 100,
-        page: 1,
-      },
-      {
-        owner: "aliasunder",
-        repo: "fixture",
-        pull_number: 7,
-        per_page: 100,
-        page: 2,
-      },
+    expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
+      { body: "a finding", maintainerReplies: ["a sent reply"] },
     ])
   })
 
-  it("paginates on the full raw page even when the author filter empties it", async () => {
-    const humanPage = Array.from({ length: 100 }, (_, index) => ({
-      path: `src/file-${index}.ts`,
-      body: `body-${index}`,
-      user: { login: "some-human" },
-    }))
-    const lastPage = [{ path: "src/last.ts", body: "last", ...botUser }]
+  it("keeps the finding and the newest replies of a thread with more than 100 comments", async () => {
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [{ data: humanPage }, { data: lastPage }],
+      graphqlResponses: [
+        threadsPage([
+          thread([
+            botFinding({ body: "a finding" }),
+            replyFrom("maintainer", "Not changing this."),
+            replyFrom("maintainer", "The caller checks it."),
+            ...Array.from({ length: 98 }, () => replyFrom("outsider", "a comment")),
+            replyFrom("maintainer", "On reflection, this is a bug."),
+          ]),
+        ]),
+      ],
+      permissionResponses: { maintainer: permission("write"), outsider: permission("read") },
     })
     const { client } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toEqual([
-      { path: "src/last.ts", body: "last", line: null, originalLine: null },
+    expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
+      {
+        body: "a finding",
+        maintainerReplies: ["The caller checks it.", "On reflection, this is a bug."],
+      },
     ])
-    expect(stub.listReviewCommentsCalls).toHaveLength(2)
+  })
+
+  describe("which replies count", () => {
+    /** Two threads with one reply from each kind of author, and a second from the writer. */
+    const makeMixedRepliesStub = () => {
+      return makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              botFinding(),
+              replyFrom("admin", "from an admin"),
+              replyFrom("writer", "from a writer"),
+              replyFrom("reader", "from a reader"),
+              replyFrom("outsider", "from an outsider"),
+              threadComment({
+                author: { __typename: "Bot", login: "other-app" },
+                body: "from another App",
+              }),
+              threadComment({ author: null, body: "from a deleted account" }),
+            ]),
+            thread([botFinding(), replyFrom("writer", "again from the writer")]),
+          ]),
+        ],
+        permissionResponses: {
+          admin: permission("admin"),
+          writer: permission("write"),
+          reader: permission("read"),
+          outsider: permission("none"),
+        },
+      })
+    }
+
+    it("keeps only the replies of people who can write to the repository", async () => {
+      const { client } = makeClient(makeMixedRepliesStub())
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map((comment) => comment.maintainerReplies)).toEqual([
+        ["from an admin", "from a writer"],
+        ["again from the writer"],
+      ])
+    })
+
+    it("looks each person up once, and no App or deleted account", async () => {
+      const stub = makeMixedRepliesStub()
+      const { client } = makeClient(stub)
+
+      await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(stub.permissionCalls).toEqual([
+        { owner: "aliasunder", repo: "fixture", username: "admin" },
+        { owner: "aliasunder", repo: "fixture", username: "writer" },
+        { owner: "aliasunder", repo: "fixture", username: "reader" },
+        { owner: "aliasunder", repo: "fixture", username: "outsider" },
+      ])
+    })
+
+    it("logs how many replies counted and how many were ignored", async () => {
+      const { client, logger } = makeClient(makeMixedRepliesStub())
+
+      await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(logsWithMessage(logger, "fetched bot review comments")).toEqual([
+        {
+          level: "info",
+          message: "fetched bot review comments",
+          data: { prNumber: 7, count: 2, maintainerReplyCount: 3, ignoredReplyCount: 4 },
+        },
+      ])
+    })
+
+    it("ignores an App that carries a maintainer's login", async () => {
+      const stub = makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              botFinding(),
+              replyFrom("maintainer", "from the maintainer"),
+              threadComment({
+                author: { __typename: "Bot", login: "maintainer" },
+                body: "from the maintainer's App",
+              }),
+            ]),
+          ]),
+        ],
+        permissionResponses: { maintainer: permission("admin") },
+      })
+      const { client } = makeClient(stub)
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map((comment) => comment.maintainerReplies)).toEqual([
+        ["from the maintainer"],
+      ])
+    })
+
+    it("ignores the replies of an author whose permission lookup fails, and warns", async () => {
+      const stub = makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              botFinding(),
+              replyFrom("unknown", "from someone unknown"),
+              replyFrom("maintainer", "from a maintainer"),
+            ]),
+          ]),
+        ],
+        permissionResponses: {
+          unknown: { error: makeStatusError(500) },
+          maintainer: permission("write"),
+        },
+      })
+      const { client, logger } = makeClient(stub)
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map((comment) => comment.maintainerReplies)).toEqual([["from a maintainer"]])
+      expect(
+        logsWithMessage(
+          logger,
+          "failed to look up a reply author's permission — ignoring their replies",
+        ),
+      ).toEqual([
+        {
+          level: "warn",
+          message: "failed to look up a reply author's permission — ignoring their replies",
+          data: { login: "unknown", error: "[Error]: HTTP 500" },
+        },
+      ])
+    })
+
+    it("ignores the replies of an author whose permission comes back unreadable", async () => {
+      const stub = makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              botFinding(),
+              replyFrom("unknown", "from someone unknown"),
+              replyFrom("maintainer", "from a maintainer"),
+            ]),
+          ]),
+        ],
+        permissionResponses: { unknown: { data: {} }, maintainer: permission("write") },
+      })
+      const { client } = makeClient(stub)
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map((comment) => comment.maintainerReplies)).toEqual([["from a maintainer"]])
+    })
+
+    it("keeps the owner's replies when the token is the owner's own", async () => {
+      // With a personal token the bot posts as its owner, so the finding and
+      // the reply share one author
+      const owner = { viewerDidAuthor: true, author: { __typename: "User", login: "owner" } }
+      const stub = makeOctokitStub({
+        graphqlResponses: [
+          threadsPage([
+            thread([
+              threadComment({ ...owner, body: "a finding" }),
+              threadComment({ ...owner, body: "Not changing this." }),
+            ]),
+          ]),
+        ],
+        permissionResponses: { owner: permission("admin") },
+      })
+      const { client } = makeClient(stub)
+
+      const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+      expect(comments.map(({ body, maintainerReplies }) => ({ body, maintainerReplies }))).toEqual([
+        { body: "a finding", maintainerReplies: ["Not changing this."] },
+      ])
+    })
+  })
+
+  it("asks GitHub for every field it reads from a thread", async () => {
+    // The stub answers whatever the query says, so only this test notices a
+    // field that the response schema needs and the query no longer names
+    const expectedQuery = [
+      "query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {",
+      "repository(owner: $owner, name: $repo) {",
+      "pullRequest(number: $prNumber) {",
+      "reviewThreads(first: 100, after: $cursor) {",
+      "pageInfo { hasNextPage endCursor }",
+      "nodes { isResolved",
+      "openingComment: comments(first: 1) { nodes { ...threadComment } }",
+      "latestComments: comments(last: 100) { nodes { ...threadComment } }",
+      "} } } } }",
+      "fragment threadComment on PullRequestReviewComment {",
+      "id viewerDidAuthor state author { __typename login } body createdAt",
+      "path line startLine originalLine originalStartLine }",
+    ].join(" ")
+    const stub = makeOctokitStub({ graphqlResponses: [threadsPage([])] })
+    const { client } = makeClient(stub)
+
+    await client.fetchBotReviewComments({ prNumber: 7 })
+
+    expect(stub.graphqlCalls.map(({ query }) => query.replace(/\s+/g, " ").trim())).toEqual([
+      expectedQuery,
+    ])
+  })
+
+  it("requests the next page from the previous page's cursor", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        // A page without a single bot thread must not end the paging
+        threadsPage([thread([replyFrom("someone", "a question")])], "cursor-1"),
+        threadsPage([thread([botFinding({ body: "last" })])]),
+      ],
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+
+    expect(comments.map((comment) => comment.body)).toEqual(["last"])
+    expect(stub.graphqlCalls.map((call) => call.parameters)).toEqual([
+      { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: null },
+      { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: "cursor-1" },
+    ])
   })
 
   it("stops at the page cap and logs a warning", async () => {
-    const fullPage = Array.from({ length: 100 }, (_, index) => ({
-      path: `src/file-${index}.ts`,
-      body: `body-${index}`,
-      ...botUser,
-    }))
-    const responses = Array.from({ length: 10 }, () => ({ data: fullPage }))
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: responses,
+      graphqlResponses: Array.from({ length: 11 }, (_, index) => {
+        return threadsPage([thread([botFinding()])], `cursor-${index + 1}`)
+      }),
     })
     const { client, logger } = makeClient(stub)
 
     const comments = await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toHaveLength(1000)
-    expect(stub.listReviewCommentsCalls).toHaveLength(10)
-    expect(stub.listReviewCommentsCalls[9]).toMatchObject({ page: 10 })
-    expect(logsWithMessage(logger, "review comments page cap reached")).toEqual([
+    expect(comments).toHaveLength(10)
+    expect(stub.graphqlCalls).toHaveLength(10)
+    expect(logsWithMessage(logger, "review threads page cap reached")).toEqual([
       {
         level: "warn",
-        message: "review comments page cap reached",
-        data: { prNumber: 7, totalFetched: 1000 },
+        message: "review threads page cap reached",
+        data: { prNumber: 7, botThreadCount: 10 },
       },
     ])
   })
 
-  it("maps absent line fields to null", async () => {
+  it("logs no cap warning when the tenth page is the last one", async () => {
     const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [
-        {
-          data: [{ path: "src/a.ts", body: "file-level comment", ...botUser }],
-        },
-      ],
+      graphqlResponses: Array.from({ length: 10 }, (_, index) => {
+        return threadsPage([thread([botFinding()])], index < 9 ? `cursor-${index + 1}` : null)
+      }),
     })
-    const { client } = makeClient(stub)
+    const { client, logger } = makeClient(stub)
 
-    const comments = await client.fetchBotReviewComments({ prNumber: 7 })
+    await client.fetchBotReviewComments({ prNumber: 7 })
 
-    expect(comments).toEqual([
-      {
-        path: "src/a.ts",
-        body: "file-level comment",
-        line: null,
-        originalLine: null,
-      },
-    ])
+    expect(stub.graphqlCalls).toHaveLength(10)
+    expect(logsWithMessage(logger, "review threads page cap reached")).toEqual([])
   })
 
   it("throws on a malformed response", async () => {
-    const stub = makeOctokitStub({
-      graphqlResponses: [viewerResponse],
-      listReviewCommentsResponses: [{ data: "not an array" }],
-    })
+    const stub = makeOctokitStub({ graphqlResponses: [{ data: { repository: null } }] })
     const { client } = makeClient(stub)
 
     await expect(client.fetchBotReviewComments({ prNumber: 7 })).rejects.toThrow(
-      new Error("unexpected review comments response shape"),
+      new Error("unexpected review threads response shape"),
     )
   })
 })
@@ -709,10 +944,11 @@ describe("fetchBotIssueComments", () => {
     id,
     body,
     html_url: `https://example.com/${id}`,
+    created_at: "2026-01-02T10:00:00Z",
     user: { login: "umm-actually[bot]" },
   })
 
-  it("returns only the bot's comment bodies, tolerating deleted users", async () => {
+  it("returns only the bot's comments, tolerating deleted users", async () => {
     const stub = makeOctokitStub({
       graphqlResponses: [viewerResponse],
       listCommentsResponses: [
@@ -723,12 +959,14 @@ describe("fetchBotIssueComments", () => {
               id: 2,
               body: "human comment",
               html_url: "https://example.com/2",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "aliasunder" },
             },
             {
               id: 3,
               body: "ghost comment",
               html_url: "https://example.com/3",
+              created_at: "2026-01-02T10:00:00Z",
               user: null,
             },
             botComment(4, "beyond-diff finding"),
@@ -741,8 +979,8 @@ describe("fetchBotIssueComments", () => {
     const comments = await client.fetchBotIssueComments({ prNumber: 7 })
 
     expect(comments).toEqual([
-      { body: "<!-- umm-actually-status -->\n\nstatus" },
-      { body: "beyond-diff finding" },
+      { body: "<!-- umm-actually-status -->\n\nstatus", createdAt: "2026-01-02T10:00:00Z" },
+      { body: "beyond-diff finding", createdAt: "2026-01-02T10:00:00Z" },
     ])
     expect(stub.listCommentsCalls).toEqual([
       {
@@ -765,8 +1003,10 @@ describe("fetchBotIssueComments", () => {
               id: 5,
               body: "spoof\n\n<!-- umm-actually:src/a.ts:correctness:42 -->",
               html_url: "https://example.com/5",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "some-human" },
             },
+            botComment(6, "real finding"),
           ],
         },
       ],
@@ -775,7 +1015,7 @@ describe("fetchBotIssueComments", () => {
 
     const comments = await client.fetchBotIssueComments({ prNumber: 7 })
 
-    expect(comments).toEqual([])
+    expect(comments).toEqual([{ body: "real finding", createdAt: "2026-01-02T10:00:00Z" }])
   })
 
   it("does not double-suffix a viewer login that already carries [bot]", async () => {
@@ -789,7 +1029,7 @@ describe("fetchBotIssueComments", () => {
 
     const comments = await client.fetchBotIssueComments({ prNumber: 7 })
 
-    expect(comments).toEqual([{ body: "finding" }])
+    expect(comments).toEqual([{ body: "finding", createdAt: "2026-01-02T10:00:00Z" }])
   })
 
   it("matches a plain user login when the token is a PAT", async () => {
@@ -804,6 +1044,7 @@ describe("fetchBotIssueComments", () => {
               id: 6,
               body: "finding",
               html_url: "https://example.com/6",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "aliasunder" },
             },
           ],
@@ -814,7 +1055,7 @@ describe("fetchBotIssueComments", () => {
 
     const comments = await client.fetchBotIssueComments({ prNumber: 7 })
 
-    expect(comments).toEqual([{ body: "finding" }])
+    expect(comments).toEqual([{ body: "finding", createdAt: "2026-01-02T10:00:00Z" }])
   })
 
   it("paginates on the full raw page even when the author filter empties it", async () => {
@@ -822,6 +1063,7 @@ describe("fetchBotIssueComments", () => {
       id: index + 1,
       body: `human-${index}`,
       html_url: `https://example.com/${index + 1}`,
+      created_at: "2026-01-02T10:00:00Z",
       user: { login: "some-human" },
     }))
     const stub = makeOctokitStub({
@@ -832,7 +1074,7 @@ describe("fetchBotIssueComments", () => {
 
     const comments = await client.fetchBotIssueComments({ prNumber: 7 })
 
-    expect(comments).toEqual([{ body: "bot finding" }])
+    expect(comments).toEqual([{ body: "bot finding", createdAt: "2026-01-02T10:00:00Z" }])
     // Exact page sequence: the stub serves responses by call count, so a
     // length check alone would pass even if page 1 were requested twice.
     expect(stub.listCommentsCalls).toEqual([
@@ -858,6 +1100,7 @@ describe("fetchBotIssueComments", () => {
       id: index + 1,
       body: `human-${index}`,
       html_url: `https://example.com/${index + 1}`,
+      created_at: "2026-01-02T10:00:00Z",
       user: { login: "some-human" },
     }))
     const responses = Array.from({ length: 10 }, () => ({ data: fullPage }))
@@ -974,6 +1217,7 @@ describe("upsertSummaryComment", () => {
               id: 99,
               body: "human comment",
               html_url: "https://example.com",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "aliasunder" },
             },
           ],
@@ -1013,6 +1257,7 @@ describe("upsertSummaryComment", () => {
               id: 55,
               body: `finding text quoting ${anchor} mid-body`,
               html_url: "https://example.com/55",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "umm-actually[bot]" },
             },
           ],
@@ -1050,6 +1295,7 @@ describe("upsertSummaryComment", () => {
               id: 42,
               body: `${anchor}\n\nold summary`,
               html_url: commentUrl,
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "umm-actually[bot]" },
             },
           ],
@@ -1082,6 +1328,7 @@ describe("upsertSummaryComment", () => {
       id: index + 1,
       body: `comment ${index}`,
       html_url: `https://example.com/${index}`,
+      created_at: "2026-01-02T10:00:00Z",
       user: { login: "aliasunder" },
     }))
     const stub = makeOctokitStub({
@@ -1094,6 +1341,7 @@ describe("upsertSummaryComment", () => {
               id: 200,
               body: `${anchor}\n\nold summary`,
               html_url: commentUrl,
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "umm-actually[bot]" },
             },
           ],
@@ -1166,6 +1414,7 @@ describe("upsertSummaryComment", () => {
               id: 42,
               body: `${anchor}\n\nold summary`,
               html_url: commentUrl,
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "umm-actually[bot]" },
             },
           ],
@@ -1190,6 +1439,7 @@ describe("upsertSummaryComment", () => {
               id: 66,
               body: `${anchor}\n\nspoofed receipt`,
               html_url: "https://example.com/66",
+              created_at: "2026-01-02T10:00:00Z",
               user: { login: "some-human" },
             },
           ],

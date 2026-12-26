@@ -1,5 +1,5 @@
 import { z } from "zod"
-import type { Logger } from "../logger.js"
+import { describeError, type Logger } from "../logger.js"
 import type { ReviewComment } from "../review/comment-mapping.js"
 import type { PrContext } from "./event.js"
 
@@ -30,12 +30,12 @@ export type OctokitLike = {
         body: string
         comments?: ReviewComment[]
       }): Promise<{ data: unknown }>
-      listReviewComments(params: {
+    }
+    repos: {
+      getCollaboratorPermissionLevel(params: {
         owner: string
         repo: string
-        pull_number: number
-        per_page?: number
-        page?: number
+        username: string
       }): Promise<{ data: unknown }>
     }
     issues: {
@@ -93,17 +93,29 @@ export type SubmitReviewResult = { url: string }
 
 export type UpsertCommentResult = { url: string; created: boolean }
 
-/** An existing inline review comment, with both positions GitHub tracks:
- *  `line` is the current spot on the latest diff (null once the comment goes
- *  outdated); `originalLine` is where it sat when posted. For multi-line
- *  comments both carry the START of the range — anchors embed the finding's
- *  `line`, which is the range start, so dedup must compare like with like
- *  (GitHub's own `line` field is the range END). */
+/** An existing inline review comment, with both positions GitHub tracks.
+ *  - `line` is its place on the latest diff, and null when GitHub can't place it
+ *    there, as for most outdated comments. `originalLine` is where it sat when
+ *    posted.
+ *  - For a multi-line comment both hold the START of the range, where GitHub's
+ *    own `line` is the END. The check for already posted findings compares them
+ *    with a new finding's line, which is its start line. */
 export type ExistingReviewComment = {
   path: string
   body: string
   line: number | null
   originalLine: number | null
+  /** GitHub writes this as ISO 8601, in UTC. */
+  createdAt: string
+  isResolved: boolean
+  /** Replies from people who can write to the repository, oldest first. */
+  maintainerReplies: string[]
+}
+
+export type ExistingIssueComment = {
+  body: string
+  /** GitHub writes this as ISO 8601, in UTC. */
+  createdAt: string
 }
 
 /** Outcome of posting the inline-findings review: `rejected` is GitHub's
@@ -126,7 +138,7 @@ export type GithubClient = {
   }) => Promise<FindingsReviewResult>
   postIssueComment: (params: { prNumber: number; body: string }) => Promise<{ url: string }>
   fetchBotReviewComments: (params: { prNumber: number }) => Promise<ExistingReviewComment[]>
-  fetchBotIssueComments: (params: { prNumber: number }) => Promise<{ body: string }[]>
+  fetchBotIssueComments: (params: { prNumber: number }) => Promise<ExistingIssueComment[]>
   upsertSummaryComment: (params: {
     prNumber: number
     body: string
@@ -152,17 +164,88 @@ const prResponseSchema = z.object({
 
 const urlResponseSchema = z.object({ html_url: z.string() })
 
-const reviewCommentListSchema = z.array(
-  z.object({
-    path: z.string(),
-    body: z.string(),
-    line: z.int().positive().nullish(),
-    original_line: z.int().positive().nullish(),
-    start_line: z.int().positive().nullish(),
-    original_start_line: z.int().positive().nullish(),
-    user: z.object({ login: z.string() }).nullable(),
+/** One page of review threads. `viewerDidAuthor` marks what the token's own
+ *  identity wrote. Logins can't: GraphQL spells an App's login without the
+ *  `[bot]` suffix that REST and `viewer` give it. The query reads a thread's
+ *  opening comment and its newest 100 comments, the most GitHub returns at once.
+ *  The newest are read because the last reply decides what happens to the finding. */
+const REVIEW_THREADS_QUERY = `
+query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $prNumber) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isResolved
+          openingComment: comments(first: 1) { nodes { ...threadComment } }
+          latestComments: comments(last: 100) { nodes { ...threadComment } }
+        }
+      }
+    }
+  }
+}
+fragment threadComment on PullRequestReviewComment {
+  id
+  viewerDidAuthor
+  state
+  author { __typename login }
+  body
+  createdAt
+  path
+  line
+  startLine
+  originalLine
+  originalStartLine
+}`
+
+const threadCommentSchema = z.object({
+  id: z.string(),
+  viewerDidAuthor: z.boolean(),
+  /** `SUBMITTED`, or `PENDING` for a draft. */
+  state: z.string(),
+  /** Null once the author's account is deleted. */
+  author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
+  body: z.string(),
+  createdAt: z.string(),
+  path: z.string(),
+  line: z.int().positive().nullable(),
+  startLine: z.int().positive().nullable(),
+  originalLine: z.int().positive().nullable(),
+  originalStartLine: z.int().positive().nullable(),
+})
+
+type ThreadComment = z.infer<typeof threadCommentSchema>
+
+/** A review thread the bot opened: its finding, then the posted replies among the
+ *  thread's newest 100 comments. */
+type BotThread = {
+  finding: ThreadComment
+  replies: ThreadComment[]
+  isResolved: boolean
+}
+
+const reviewThreadsResponseSchema = z.object({
+  repository: z.object({
+    pullRequest: z.object({
+      reviewThreads: z.object({
+        pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+        nodes: z.array(
+          z.object({
+            isResolved: z.boolean(),
+            openingComment: z.object({ nodes: z.array(threadCommentSchema) }),
+            latestComments: z.object({ nodes: z.array(threadCommentSchema) }),
+          }),
+        ),
+      }),
+    }),
   }),
-)
+})
+
+const permissionResponseSchema = z.object({ permission: z.string() })
+
+/** The two levels of GitHub's permission lookup that can push. It reports the
+ *  maintain role as `write` and the triage role as `read`. */
+const WRITE_PERMISSIONS: ReadonlySet<string> = new Set(["admin", "write"])
 
 const checkRunResponseSchema = z.object({ id: z.int().positive() })
 
@@ -171,6 +254,7 @@ const issueCommentListSchema = z.array(
     id: z.int().positive(),
     body: z.string(),
     html_url: z.string(),
+    created_at: z.string(),
     user: z.object({ login: z.string() }).nullable(),
   }),
 )
@@ -187,6 +271,8 @@ export const createGithubClient = (
   { octokit, owner, repo }: { octokit: OctokitLike; owner: string; repo: string },
   logger: Logger,
 ): GithubClient => {
+  /** Stops each listing at 1,000 comments or threads. The rest is not read, and
+   *  a warning says so. */
   const MAX_PAGES = 10
   const PER_PAGE = 100
 
@@ -243,8 +329,8 @@ export const createGithubClient = (
   }
 
   /** The token identity's login — the author of everything this client
-   *  posts. Memoized: the login never changes within a run, and every method
-   *  comparing or resolving authorship needs it. App installation tokens
+   *  posts. Memoized: the login never changes within a run, and both methods
+   *  that read issue comments compare authors with it. App installation tokens
    *  resolve `viewer` to a Bot whose login usually already carries the
    *  `[bot]` suffix — append it only when absent, or the lookup targets a
    *  nonexistent `<slug>[bot][bot]` user. User tokens (PATs) post as the
@@ -339,67 +425,144 @@ export const createGithubClient = (
     return { url: parsed.data.html_url }
   }
 
-  /** Only the bot's own comments count: anchors drive dedup, and anyone can
-   *  paste an `<!-- umm-actually:... -->` marker into a comment — without the
-   *  author filter that would silently suppress a real future finding. */
+  /** GitHub returns a draft comment only to the person who wrote it, so a run with
+   *  that person's own token gets their unsent drafts. A draft must not reach the
+   *  model or settle a finding. */
+  const isPosted = ({ state }: ThreadComment): boolean => state === "SUBMITTED"
+
+  /** The threads whose first comment this token's identity wrote. Only those
+   *  count: anchors drive dedup, and anyone can paste an
+   *  `<!-- umm-actually:... -->` marker into a comment — without this check that
+   *  would silently suppress a real future finding. */
+  const fetchBotThreads = async (prNumber: number): Promise<BotThread[]> => {
+    // Each page adds its threads here and names the cursor of the next one
+    const botThreads: BotThread[] = []
+    let cursor: string | null = null
+
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const response = await octokit.graphql(REVIEW_THREADS_QUERY, {
+        owner,
+        repo,
+        prNumber,
+        cursor,
+      })
+      const parsed = reviewThreadsResponseSchema.safeParse(response)
+
+      if (!parsed.success) {
+        throw new Error("unexpected review threads response shape")
+      }
+      const { pageInfo, nodes: threads } = parsed.data.repository.pullRequest.reviewThreads
+
+      for (const { isResolved, openingComment, latestComments } of threads) {
+        const finding = openingComment.nodes.find(isPosted)
+
+        if (!finding?.viewerDidAuthor) continue
+
+        // A thread of 100 comments or fewer has its opening comment in both lists
+        const replies = latestComments.nodes.filter((comment) => {
+          return isPosted(comment) && comment.id !== finding.id
+        })
+        botThreads.push({ finding, replies, isResolved })
+      }
+
+      if (!pageInfo.hasNextPage) break
+      cursor = pageInfo.endCursor
+
+      if (page === MAX_PAGES) {
+        logger.warn("review threads page cap reached", {
+          prNumber,
+          botThreadCount: botThreads.length,
+        })
+      }
+    }
+
+    return botThreads
+  }
+
+  /** Fails closed: a reply can make the bot leave a finding out, so an author
+   *  whose permission is unknown counts as one who can't write. */
+  const canWriteToRepository = async (login: string): Promise<boolean> => {
+    try {
+      const response = await octokit.rest.repos.getCollaboratorPermissionLevel({
+        owner,
+        repo,
+        username: login,
+      })
+      return WRITE_PERMISSIONS.has(permissionResponseSchema.parse(response.data).permission)
+    } catch (lookupError) {
+      logger.warn("failed to look up a reply author's permission — ignoring their replies", {
+        login,
+        error: describeError(lookupError),
+      })
+      return false
+    }
+  }
+
+  /** The people among the replies' authors who can write to the repository.
+   *  Apps are left out, because another bot's reply is no maintainer's decision. */
+  const findMaintainerLogins = async (
+    replies: ReadonlyArray<ThreadComment>,
+  ): Promise<ReadonlySet<string>> => {
+    const replyAuthorLogins = new Set(
+      replies.flatMap(({ author }) => (author?.__typename === "User" ? [author.login] : [])),
+    )
+    const lookups = await Promise.all(
+      Array.from(replyAuthorLogins, async (login) => ({
+        login,
+        canWrite: await canWriteToRepository(login),
+      })),
+    )
+    return new Set(lookups.filter(({ canWrite }) => canWrite).map(({ login }) => login))
+  }
+
+  /** The bot's inline findings with what happened to them since: whether the
+   *  thread is resolved, and what people who can write to the repository
+   *  replied. */
   const fetchBotReviewComments = async ({
     prNumber,
   }: {
     prNumber: number
   }): Promise<ExistingReviewComment[]> => {
-    const botLogin = await resolveBotLogin()
-    const allComments: ExistingReviewComment[] = []
+    const botThreads = await fetchBotThreads(prNumber)
+    const allReplies = botThreads.flatMap(({ replies }) => replies)
+    const maintainerLogins = await findMaintainerLogins(allReplies)
 
-    for (let page = 1; page <= MAX_PAGES; page++) {
-      const response = await octokit.rest.pulls.listReviewComments({
-        owner,
-        repo,
-        pull_number: prNumber,
-        per_page: PER_PAGE,
-        page,
-      })
-      const parsed = reviewCommentListSchema.safeParse(response.data)
-
-      if (!parsed.success) {
-        throw new Error("unexpected review comments response shape")
-      }
-      allComments.push(
-        ...parsed.data
-          .filter((comment) => comment.user?.login === botLogin)
-          .map((comment) => ({
-            path: comment.path,
-            body: comment.body,
-            line: comment.start_line ?? comment.line ?? null,
-            originalLine: comment.original_start_line ?? comment.original_line ?? null,
-          })),
-      )
-      if (parsed.data.length < PER_PAGE) break
-      if (page === MAX_PAGES) {
-        logger.warn("review comments page cap reached", {
-          prNumber,
-          totalFetched: allComments.length,
-        })
-      }
+    // The type is checked again because GraphQL leaves out an App's `[bot]`
+    // suffix, so an App can carry the same login as its owner
+    const isMaintainerReply = ({ author }: ThreadComment): boolean => {
+      return author?.__typename === "User" && maintainerLogins.has(author.login)
     }
 
+    const maintainerReplyCount = allReplies.filter(isMaintainerReply).length
     logger.info("fetched bot review comments", {
       prNumber,
-      count: allComments.length,
+      count: botThreads.length,
+      maintainerReplyCount,
+      ignoredReplyCount: allReplies.length - maintainerReplyCount,
     })
-    return allComments
+
+    return botThreads.map(({ finding, replies, isResolved }) => ({
+      path: finding.path,
+      body: finding.body,
+      line: finding.startLine ?? finding.line,
+      originalLine: finding.originalStartLine ?? finding.originalLine,
+      createdAt: finding.createdAt,
+      isResolved,
+      maintainerReplies: replies.filter(isMaintainerReply).map((reply) => reply.body),
+    }))
   }
 
-  /** The bot's own issue comments on the PR — the status comment plus any
-   *  finding issue comments. One listing serves both the run signal and the
-   *  dedup anchors of findings posted as issue comments. Author-filtered for the same reason
-   *  as fetchBotReviewComments: anyone can paste an anchor marker. */
+  /** The bot's own issue comments on the PR: the status comment, which shows that
+   *  the bot ran here before, and the findings posted as issue comments. Filtered
+   *  by author for the same reason as fetchBotThreads: anyone can paste an anchor
+   *  marker. */
   const fetchBotIssueComments = async ({
     prNumber,
   }: {
     prNumber: number
-  }): Promise<{ body: string }[]> => {
+  }): Promise<ExistingIssueComment[]> => {
     const botLogin = await resolveBotLogin()
-    const allComments: { body: string }[] = []
+    const allComments: ExistingIssueComment[] = []
 
     for (let page = 1; page <= MAX_PAGES; page++) {
       const response = await octokit.rest.issues.listComments({
@@ -417,7 +580,7 @@ export const createGithubClient = (
       allComments.push(
         ...parsed.data
           .filter((comment) => comment.user?.login === botLogin)
-          .map((comment) => ({ body: comment.body })),
+          .map((comment) => ({ body: comment.body, createdAt: comment.created_at })),
       )
       if (parsed.data.length < PER_PAGE) break
       if (page === MAX_PAGES) {

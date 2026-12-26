@@ -22,7 +22,8 @@ By design, the action sends this to the model you configure via OpenRouter:
 - the changed files, and files that import or mention them
 - the `conventions_file` (`AGENTS.md` by default) and the `priority_docs` files
   (`README.md` by default)
-- earlier PR comments by the account behind `github_token`
+- earlier PR comments by the account behind `github_token`, and the replies to
+  its review comments from people who can write to the repository
 
 With a model slug that ends in `:online`, OpenRouter also runs a web search, so
 a search engine receives a query built from part of that content.
@@ -38,8 +39,9 @@ the LLM — prompt injection by a malicious PR is part of the threat model. The
 action's blast radius is deliberately narrow: it writes only the PR review, PR
 comments and, when the token allows it, its own check run. It executes no code
 from the PR, and the recommended token is a GitHub App installation token scoped
-to `pull-requests: write` + `contents: read`. A successful injection can produce
-misleading review comments, not repository changes.
+to `pull-requests: write` + `contents: read`. A successful injection can mislead
+a review into a false comment or into leaving a finding out. It cannot change the
+repository.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
 suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
@@ -54,6 +56,13 @@ whose suffix no earlier call has seen, and every `<` in a finding is escaped.
 The tags wrap only what the action puts in the prompt. With a model slug that
 ends in `:online`, OpenRouter adds web search results outside any tag, so text
 from a web page reaches the model unmarked.
+
+A reply to one of the bot's findings can make the next review leave a finding
+out. Only replies from people who can write to the repository reach the model,
+and any one of them can do this, on their own PR too. Every `<` in an earlier
+finding or a reply is escaped, so PR text quoted there can't pass for a reply.
+Resolving a thread, which a PR's author can do, settles no more than leaving it
+unanswered.
 
 ## Reporting a vulnerability
 

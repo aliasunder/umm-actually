@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { CommentableFile } from "../../diff/commentable-lines.js"
 import {
   buildStatusComment,
-  classifyDuplicate,
+  findDuplicateMatch,
   coalesceAnchors,
   computeAnchorKey,
   extractAnchors,
-  isDuplicateFinding,
   mapFindingsToReview,
   renderBeyondDiffFinding,
   renderRejectedPathFinding,
@@ -926,57 +925,57 @@ describe("extractAnchors", () => {
   })
 })
 
-describe("isDuplicateFinding", () => {
+describe("findDuplicateMatch", () => {
   it("matches a finding at the exact same location", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
     expect(
-      isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 50 }, anchors),
-    ).toBe(true)
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 50 }, anchors)?.tier,
+    ).toBe("positional")
   })
 
   it("matches a finding within LINE_PROXIMITY (5) lines", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
     expect(
-      isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 55 }, anchors),
-    ).toBe(true)
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 55 }, anchors)?.tier,
+    ).toBe("positional")
     expect(
-      isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 45 }, anchors),
-    ).toBe(true)
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 45 }, anchors)?.tier,
+    ).toBe("positional")
   })
 
   it("rejects a finding beyond LINE_PROXIMITY", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
     expect(
-      isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 56 }, anchors),
-    ).toBe(false)
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 56 }, anchors),
+    ).toBeNull()
     expect(
-      isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 44 }, anchors),
-    ).toBe(false)
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 44 }, anchors),
+    ).toBeNull()
   })
 
   it("rejects when file differs", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
     expect(
-      isDuplicateFinding({ file: "src/b.ts", category: "correctness", line: 50 }, anchors),
-    ).toBe(false)
+      findDuplicateMatch({ file: "src/b.ts", category: "correctness", line: 50 }, anchors),
+    ).toBeNull()
   })
 
   it("rejects when category differs", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
-    expect(isDuplicateFinding({ file: "src/a.ts", category: "security", line: 50 }, anchors)).toBe(
-      false,
-    )
+    expect(
+      findDuplicateMatch({ file: "src/a.ts", category: "security", line: 50 }, anchors),
+    ).toBeNull()
   })
 
-  it("returns false for empty anchors", () => {
-    expect(isDuplicateFinding({ file: "src/a.ts", category: "correctness", line: 50 }, [])).toBe(
-      false,
-    )
+  it("returns null for empty anchors", () => {
+    expect(
+      findDuplicateMatch({ file: "src/a.ts", category: "correctness", line: 50 }, []),
+    ).toBeNull()
   })
 
   // --- Content dedup layer ---
@@ -992,7 +991,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      isDuplicateFinding(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "subtle_bugs",
@@ -1000,8 +999,8 @@ describe("isDuplicateFinding", () => {
           title: "Null check missing on user.email toLowerCase call",
         },
         anchors,
-      ),
-    ).toBe(true)
+      )?.tier,
+    ).toBe("content")
   })
 
   it("rejects content match when title similarity is below threshold", () => {
@@ -1015,7 +1014,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      isDuplicateFinding(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1024,7 +1023,7 @@ describe("isDuplicateFinding", () => {
         },
         anchors,
       ),
-    ).toBe(false)
+    ).toBeNull()
   })
 
   it("content tier rejects >50 lines apart but title tier catches it", () => {
@@ -1038,7 +1037,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1046,7 +1045,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1060,16 +1059,16 @@ describe("isDuplicateFinding", () => {
       },
     ]
 
-    expect(isDuplicateFinding({ file: "src/a.ts", category: "security", line: 55 }, anchors)).toBe(
-      false,
-    )
+    expect(
+      findDuplicateMatch({ file: "src/a.ts", category: "security", line: 55 }, anchors),
+    ).toBeNull()
   })
 
   it("skips content match when the anchor has no title", () => {
     const anchors = [{ file: "src/a.ts", category: "correctness", line: 50 }]
 
     expect(
-      isDuplicateFinding(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "security",
@@ -1078,7 +1077,7 @@ describe("isDuplicateFinding", () => {
         },
         anchors,
       ),
-    ).toBe(false)
+    ).toBeNull()
   })
 
   it("matches via content at exactly CONTENT_LINE_PROXIMITY (50 lines apart)", () => {
@@ -1092,7 +1091,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      isDuplicateFinding(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "subtle_bugs",
@@ -1100,8 +1099,8 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email",
         },
         anchors,
-      ),
-    ).toBe(true)
+      )?.tier,
+    ).toBe("content")
   })
 
   it("matches via content at exactly CONTENT_SIMILARITY_THRESHOLD (Jaccard 0.5)", () => {
@@ -1115,7 +1114,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      isDuplicateFinding(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "subtle_bugs",
@@ -1123,8 +1122,8 @@ describe("isDuplicateFinding", () => {
           title: "alpha beta delta",
         },
         anchors,
-      ),
-    ).toBe(true)
+      )?.tier,
+    ).toBe("content")
   })
 
   it("rejects content match when file differs but title tier catches it", () => {
@@ -1138,7 +1137,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1146,7 +1145,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1163,7 +1162,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/config.ts",
           category: "subtle_bugs",
@@ -1171,7 +1170,7 @@ describe("isDuplicateFinding", () => {
           title: "Unguarded RRule construction outside the try catch",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1186,7 +1185,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1194,7 +1193,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing validation before database insert",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1209,7 +1208,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1233,7 +1232,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1254,7 +1253,7 @@ describe("isDuplicateFinding", () => {
       },
     ]
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1262,7 +1261,7 @@ describe("isDuplicateFinding", () => {
           title: "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike",
         },
         swapAnchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1279,7 +1278,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1288,7 +1287,7 @@ describe("isDuplicateFinding", () => {
             "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec victor whiskey",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("title")
   })
 
@@ -1303,7 +1302,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1326,7 +1325,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/b.ts",
           category: "correctness",
@@ -1349,7 +1348,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "correctness",
@@ -1357,7 +1356,7 @@ describe("isDuplicateFinding", () => {
           title: "Missing null check on user.email before access",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("positional")
   })
 
@@ -1372,7 +1371,7 @@ describe("isDuplicateFinding", () => {
     ]
 
     expect(
-      classifyDuplicate(
+      findDuplicateMatch(
         {
           file: "src/a.ts",
           category: "subtle_bugs",
@@ -1380,9 +1379,34 @@ describe("isDuplicateFinding", () => {
           title: "Null check missing on user.email before access",
         },
         anchors,
-      ),
+      )?.tier,
     ).toBe("content")
   })
+
+  it.each([
+    { tier: "positional", decoyTiers: ["title", "content"] },
+    { tier: "content", decoyTiers: ["title"] },
+    { tier: "title", decoyTiers: ["none"] },
+  ] as const)(
+    "returns the posted finding the $tier tier matched, not one listed before it",
+    ({ tier, decoyTiers }) => {
+      const title = "Missing null check on user.email"
+      const anchorsByTier = {
+        none: { file: "src/c.ts", category: "security", line: 9, title: "Race in the handler" },
+        title: { file: "src/b.ts", category: "correctness", line: 50, title },
+        content: { file: "src/a.ts", category: "subtle_bugs", line: 70, title },
+        positional: { file: "src/a.ts", category: "correctness", line: 52, title: "Guard it" },
+      }
+      const decoys = decoyTiers.map((decoyTier) => anchorsByTier[decoyTier])
+
+      const duplicateMatch = findDuplicateMatch(
+        { file: "src/a.ts", category: "correctness", line: 50, title },
+        [...decoys, anchorsByTier[tier]],
+      )
+
+      expect(duplicateMatch).toEqual({ tier, anchor: anchorsByTier[tier] })
+    },
+  )
 })
 
 describe("coalesceAnchors", () => {
