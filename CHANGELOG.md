@@ -17,6 +17,27 @@
 
 
 
+
+## [1.0.1] — 2026-12-27
+
+### Bug Fixes
+
+- No dollar amounts in the error text of a refused review (#248)
+
+### Documentation
+
+- Issue forms, a pull request template and a Trivy badge (#247)
+- Picture of a finding and badges in the README, and a preview card for shared links (#246)
+- Update CHANGELOG.md for v1.0.0
+
+### CI / Infrastructure
+
+- Gitleaks, markdownlint, knip and five lint rules (#245)
+
+### Other Changes
+
+- Npm, corepack and yarn removed from the action's image, and a vulnerability scan (#244)
+
 ## [1.0.0] — 2026-12-27
 
 ### Features
