@@ -20,9 +20,12 @@ LLM-powered pull request review as a GitHub Action. One consolidated review per 
 
 umm-actually runs as a Docker-based action. It needs a GitHub token (for fetching the diff and posting the review) and an OpenRouter API key. The steps below use a [GitHub App](https://docs.github.com/en/apps/creating-github-apps), so that reviews come from a bot of your own, with its own name and avatar. To start without one, see [Using GITHUB_TOKEN](#using-github_token), where reviews post as `github-actions[bot]`.
 
+- **What it costs:** OpenRouter charges your key for each review, and every push to a PR starts one. With the default settings, a review of a large PR costs an estimated $0.03 at the default model's [list price](https://openrouter.ai/z-ai/glm-5.3-flash). Some companies that host the model charge several times that price, and setting `phases` to `parallel` or `sequential` can cost about three times as much. The job summary shows what each completed review cost. A review that fails can still be charged.
+- **What leaves GitHub:** the PR's diff and whole files from the repository go to OpenRouter and to the company that hosts the model. [SECURITY.md](./SECURITY.md#data-flow--know-what-leaves-github) lists everything that is sent. To use only hosts that do not routinely store it, turn on [Zero Data Retention](https://openrouter.ai/docs/guides/features/zdr) in your OpenRouter privacy settings and choose **ZDR only**.
+
 In an organization, steps 2 to 5 need an organization owner or someone allowed to manage its Apps.
 
-1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys).
+1. Create an [OpenRouter API key](https://openrouter.ai/settings/keys). To cap what reviews can spend, set a credit limit on the key.
 2. Start [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) under the account or organization that owns the repository. In the form, clear **Active** under **Webhook**.
 3. In the same form, set these repository permissions, then create the App:
    - **Contents:** Read-only
@@ -95,7 +98,7 @@ jobs:
           client-id: ${{ secrets.UMM_CLIENT_ID }}
           private-key: ${{ secrets.UMM_PRIVATE_KEY }}
 
-      - uses: aliasunder/umm-actually@v0
+      - uses: aliasunder/umm-actually@v1
         with:
           github_token: ${{ steps.app-token.outputs.token }}
           openrouter_api_key: ${{ secrets.OPENROUTER_KEY }}
@@ -104,6 +107,7 @@ jobs:
 - **What starts a review:** a PR from one of the repository's own branches gets a review when it is opened, reopened, pushed to or marked ready for review. On any PR, a comment that begins with `@umm review` starts one. Post it in the PR's conversation; a reply in a review thread starts nothing.
 - **Who can start one by comment:** the repository's owner, members of the organization that owns it, and collaborators. GitHub may not recognize a member whose membership is private. If a member's comment is skipped, they can make their membership public.
 - **PRs from forks and from Dependabot:** opening or pushing to one starts no review, because GitHub withholds the repository's Actions secrets from those runs. An `@umm review` comment starts one. On a fork's PR, the model gets the PR's diff and reads whole files from the default branch, not from the fork.
+- **The action's version:** `@v1` runs the newest 1.x release. To stay on one release, see [Versioning](#versioning).
 - **Changes to the workflow:** a review started by a comment runs the workflow file on the default branch, so an edit reaches those reviews once it is merged there.
 - **Narrowing the App's token:** the token from the `create-github-app-token` step has every permission the App has. If yours has more permissions than [Setup](#setup) lists, add `permission-contents: read` and `permission-pull-requests: write` to that step, and `permission-checks: write` if the App has **Checks**. Requesting a permission the App lacks fails the step.
 
@@ -223,7 +227,7 @@ Files removed by `diff_exclude_paths` or linguist rules are listed by path at th
 To see the model's reasoning behind its findings, set the `LOG_LEVEL` environment variable (not an action input) on the umm-actually step:
 
 ```yaml
-- uses: aliasunder/umm-actually@v0
+- uses: aliasunder/umm-actually@v1
   env:
     LOG_LEVEL: debug
   with:
@@ -239,6 +243,36 @@ To see the model's reasoning behind its findings, set the `LOG_LEVEL` environmen
 - **Findings already posted:** runs with debug off don't log the reasoning behind a posted finding. Turn debug on and push for a new review, which may not report the same finding. The Actions **Re-run** button replays the original workflow file, without the `env:` line. An `@umm review` comment runs the default branch's, so merge the `env:` line there first.
 - **Who can read it:** the analysis quotes repository content, and anyone who can read the workflow's logs can read it. On a public repository, that is everyone.
 - **Values:** `debug`, `info` (the default), `warn`, or `error`, in any letter case. Any other value falls back to `info`.
+
+## Versioning
+
+`@v1` points to the newest 1.x release, so a workflow that uses it gets fixes and new features without an edit. To update only when you choose, use a release's commit SHA in its place:
+
+```yaml
+- uses: aliasunder/umm-actually@<commit SHA> # <release>
+```
+
+A release's commit is linked on its [release page](https://github.com/aliasunder/umm-actually/releases).
+
+These stay the same until v2:
+
+- **Inputs:** names, accepted values, and what an empty one does, except the defaults below
+- **Outputs:** names, and when each is empty
+- **Setup:** the trigger events and the token's permissions
+- **The check run:** its name, `umm-actually`, and what passes or fails it
+- **The review type:** comments only, never an approval or change request
+- **Earlier findings:** the duplicate check recognizes older releases' comments
+
+These can change only in a minor release, such as 1.1 to 1.2, and the [CHANGELOG](./CHANGELOG.md) says so:
+
+- **The default models:** to keep the ones you use now, set `model` and `fallback_model`.
+- **Default numbers and exclusion patterns:** token budgets, timeouts, file limits and the default patterns of `diff_exclude_paths`. To keep a number, set its input.
+- **What is sent to the model:** a minor release can add to [the current list](./SECURITY.md#data-flow--know-what-leaves-github).
+
+These can change in any release:
+
+- **What a review finds:** the instructions to the model change, so the same PR can get different findings.
+- **Text and layout:** comments, the job summary, the cost report and log lines.
 
 ## Roadmap
 

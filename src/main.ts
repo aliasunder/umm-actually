@@ -2,7 +2,7 @@ import * as core from "@actions/core"
 import { context, getOctokit } from "@actions/github"
 import { OpenRouter as OpenRouterAgent } from "@openrouter/agent"
 import envVar from "env-var"
-import { ACTION_INPUT_NAMES, parseConfig, type RawInputs } from "./config.js"
+import { ACTION_INPUT_NAMES, ACTION_OUTPUT_NAMES, parseConfig, type RawInputs } from "./config.js"
 import { createContextReader } from "./context/workspace.js"
 import { createGithubClient } from "./github/client.js"
 import { createLogger, describeError } from "./logger.js"
@@ -162,10 +162,10 @@ try {
     logger,
   )
 
-  core.setOutput("findings_count", result.findingsCount)
-  core.setOutput("review_url", result.reviewUrl)
-  core.setOutput("model_used", result.modelUsed)
-  core.setOutput("skipped_reason", result.skippedReason)
+  core.setOutput(ACTION_OUTPUT_NAMES.findingsCount, result.findingsCount)
+  core.setOutput(ACTION_OUTPUT_NAMES.reviewUrl, result.reviewUrl)
+  core.setOutput(ACTION_OUTPUT_NAMES.modelUsed, result.modelUsed)
+  core.setOutput(ACTION_OUTPUT_NAMES.skippedReason, result.skippedReason)
   if (result.reviewSummaryMarkdown) {
     core.summary.addRaw(result.reviewSummaryMarkdown).addRaw("\n\n")
   }

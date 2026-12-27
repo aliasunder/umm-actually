@@ -516,6 +516,22 @@ describe("buildStatusComment", () => {
     )
   })
 
+  // Later releases find an older release's status comment by this text. Without
+  // the match, they post a second status comment on every open PR
+  it("starts with the marker that earlier releases wrote", () => {
+    const body = buildStatusComment({
+      sha: "abc123def456abc123def456abc123def456abc1",
+      isFirstRun: true,
+      postedCount: 0,
+      unpostedCount: 0,
+      totalCount: 0,
+      droppedByCap: [],
+      model: "anthropic/claude-sonnet-4-6",
+    })
+
+    expect(body.split("\n")[0]).toBe("<!-- umm-actually-status -->")
+  })
+
   it("renders a clean first run", () => {
     const body = buildStatusComment({
       sha: "abc123def456abc123def456abc123def456abc1",

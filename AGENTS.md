@@ -26,7 +26,7 @@ scripts/
   replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
 src/
   main.ts                  # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
-  config.ts                # action inputs → validated ActionConfig
+  config.ts                # action inputs → validated ActionConfig, plus the input and output names
   logger.ts                # structured JSON logger — levels, child contexts, lazy props
   github/                  # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
   openrouter/              # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
@@ -220,6 +220,11 @@ files. Prefer SDK-provided types over redefining shapes.
   boot/load. Making an already-expected value mandatory is a bug fix, not a
   breaking change. Breaking means a documented, supported input or output
   stops working; accidental behaviour can change.
+- The README's Versioning section lists what stays the same within a major
+  version, and a change to an item on that list is a breaking change. Its
+  second list holds what only a minor release may change. A PR that changes an
+  item on the second list names that item in its title, because the changelog
+  is made of PR titles.
 - The declared contract and the runtime say the same thing. `action.yml` and
   the README never advertise a default or a rejection that `config.ts`
   doesn't perform. A stricter contract is a runtime change first, then the

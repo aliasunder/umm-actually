@@ -30,8 +30,8 @@ concurrency:
 jobs:
   # Idempotency gate. Three facts decide what the later jobs do:
   # - semver-tag: only plain vX.Y.Z tags are released (Manual Release cuts
-  #   nothing else). The floating major tag (v0) is force-moved by every
-  #   release and retriggers this workflow, so its push skips quietly; any
+  #   nothing else). The floating major tag (such as v1) is force-moved by
+  #   every release of that major version and retriggers this workflow, so its push skips quietly; any
   #   other tag shape fails loudly rather than completing green having done
   #   nothing.
   # - already-pinned: the digest-flip commit is the marker that the image was
@@ -205,10 +205,17 @@ jobs:
           git tag -f "$RELEASE_TAG"
           git push origin "$RELEASE_TAG" --force
 
+      # Has no condition, because the run that pinned the tag may have stopped
+      # before this step. Pushing an unmoved tag is a no-op, and resuming an older
+      # release leaves the major tag on the newest one.
       - name: Force-move floating major tag
-        if: needs.gate.outputs.already-pinned == 'false'
         run: |
           MAJOR="${RELEASE_TAG%%.*}"
+          NEWEST_TAG="$(git tag --list "${MAJOR}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [ "$NEWEST_TAG" != "$RELEASE_TAG" ]; then
+            echo "$NEWEST_TAG is newer than $RELEASE_TAG, so $MAJOR stays where it is."
+            exit 0
+          fi
           git tag -f "$MAJOR"
           git push origin "$MAJOR" --force
 

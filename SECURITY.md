@@ -42,8 +42,8 @@ the content also goes to `deepseek/deepseek-v4.1-flash-1214`, unless you set
 one receives the content only if you name it in `fallback_model`.
 
 [Many companies host](https://openrouter.ai/z-ai/glm-5.3-flash/providers) these
-two models, and OpenRouter picks one for each request. The action tells it to use
-only hosts that [do not collect user data](https://openrouter.ai/docs/guides/routing/provider-selection).
+two models, and OpenRouter picks the company for each request. The action tells
+it to use only hosts that [do not collect user data](https://openrouter.ai/docs/guides/routing/provider-selection).
 For any other model, only your [OpenRouter privacy settings](https://openrouter.ai/settings/privacy)
 limit the hosts. Neither that rule nor your privacy settings cover the web search
 of an `:online` slug.
@@ -57,7 +57,8 @@ comments and, when the token allows it, its own check run. It executes no code
 from the PR, and the recommended token is a GitHub App installation token scoped
 to `pull-requests: write` + `contents: read`. A successful injection can mislead
 a review into a false comment or into leaving a finding out. It cannot change the
-repository.
+repository. A review without findings is therefore no proof that a PR from an
+untrusted author is safe.
 
 Untrusted content is wrapped in delimiter tags carrying a per-run random
 suffix (e.g. `<file-a1b2c3d4e5f6>`), so a PR containing a literal closing tag
@@ -98,10 +99,11 @@ fix before any public disclosure.
 
 ## Supported versions
 
-Only the latest released version is actively maintained. Please upgrade before
-reporting.
+Security fixes go into a new release, and only the newest release is supported.
+A workflow that uses `@v1` already runs it. If yours uses a commit SHA, move it to
+the newest release's commit before reporting.
 
-| Version | Supported |
-| ------- | --------- |
-| Latest  | Yes       |
-| Older   | No        |
+| Version                       | Supported |
+| ----------------------------- | --------- |
+| Newest release                | Yes       |
+| Older releases, including 0.x | No        |

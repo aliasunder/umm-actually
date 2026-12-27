@@ -4,6 +4,7 @@ import { parse as parseYaml } from "yaml"
 import { z } from "zod"
 import {
   ACTION_INPUT_NAMES,
+  ACTION_OUTPUT_NAMES,
   DEFAULT_DIFF_EXCLUDE_PATTERNS,
   parseConfig,
   type RawInputs,
@@ -11,15 +12,22 @@ import {
 
 const actionManifestSchema = z.object({
   inputs: z.record(z.string(), z.object({ default: z.string().optional() })),
+  outputs: z.record(z.string(), z.unknown()),
 })
+
+const readActionManifest = (): z.infer<typeof actionManifestSchema> => {
+  return actionManifestSchema.parse(
+    parseYaml(readFileSync(new URL("../../action.yml", import.meta.url), "utf8")),
+  )
+}
 
 /** Every input action.yml declares, with its default ("" when it has none). */
 const actionInputDefaults = (): Map<string, string> => {
-  const manifest = actionManifestSchema.parse(
-    parseYaml(readFileSync(new URL("../../action.yml", import.meta.url), "utf8")),
-  )
   return new Map(
-    Object.entries(manifest.inputs).map(([inputName, input]) => [inputName, input.default ?? ""]),
+    Object.entries(readActionManifest().inputs).map(([inputName, input]) => [
+      inputName,
+      input.default ?? "",
+    ]),
   )
 }
 
@@ -118,6 +126,24 @@ describe("ACTION_INPUT_NAMES", () => {
   it("names exactly the inputs action.yml declares", () => {
     expect(Object.values(ACTION_INPUT_NAMES).toSorted()).toEqual(
       [...actionInputDefaults().keys()].toSorted(),
+    )
+  })
+})
+
+describe("ACTION_OUTPUT_NAMES", () => {
+  // A renamed output reaches a workflow that reads it as an empty string, without any error
+  it("maps every result key to its own output", () => {
+    expect(ACTION_OUTPUT_NAMES).toEqual({
+      findingsCount: "findings_count",
+      reviewUrl: "review_url",
+      modelUsed: "model_used",
+      skippedReason: "skipped_reason",
+    })
+  })
+
+  it("names exactly the outputs action.yml declares", () => {
+    expect(Object.values(ACTION_OUTPUT_NAMES).toSorted()).toEqual(
+      Object.keys(readActionManifest().outputs).toSorted(),
     )
   })
 })
