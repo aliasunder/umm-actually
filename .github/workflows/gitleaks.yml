@@ -40,4 +40,4 @@ jobs:
       # HEAD is the ref under test: a pull request's merge commit, or main.
       # Scanning --all would let another branch's findings fail this check.
       - name: Scan the ref's full history
-        run: gitleaks detect --source . --log-opts="HEAD" --redact --verbose
+        run: gitleaks git --log-opts="HEAD" --redact --verbose

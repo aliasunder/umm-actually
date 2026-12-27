@@ -32,8 +32,8 @@ npm run build         # tsc for every .ts file outside fixtures/, root config fi
 docker build .        # what CI's smoke step runs
 ```
 
-All of these must pass before pushing — CI runs the same steps, plus a gitleaks
-scan for committed secrets.
+All of these must pass before pushing — CI runs the same steps, and gitleaks
+scans the commit history for secrets.
 
 The pre-commit hook runs the type check and knip on the whole project, and
 ESLint, markdownlint and Prettier on the staged files.
@@ -68,9 +68,8 @@ points:
    [Build & test](#build--test)) before pushing
 4. **Use a Conventional Commit PR title** (`feat: …`, `fix: …`) — PRs are
    squash-merged and the title becomes the changelog entry
-5. **Required checks must pass** — the CI workflow runs format, lint,
-   Markdown lint, knip, tests, build, and a Docker build smoke step, and the
-   Gitleaks workflow scans the history for secrets
+5. **Required checks must pass** — CI runs every command under
+   [Build & test](#build--test), plus the gitleaks scan
 
 ## Issues
 

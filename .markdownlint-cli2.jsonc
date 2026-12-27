@@ -2,8 +2,6 @@
   "config": {
     // Line length — Prettier handles wrapping
     "MD013": false,
-    // Duplicate headings — repeated section names under different parents
-    "MD024": false,
     // Inline HTML — READMEs use it for badges, images and details/summary
     "MD033": false,
   },

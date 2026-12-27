@@ -25,9 +25,9 @@ export default defineConfig(
       // AGENTS.md → Code style: no chained ternaries.
       "no-nested-ternary": "error",
       // AGENTS.md → Code style: explicit names over abbreviations, so no
-      // single-character identifiers. Exceptions: `i` (loop index), `a`/`b`
-      // (sort comparators), `_` (unused-param convention).
-      "id-length": ["error", { min: 2, properties: "never", exceptions: ["i", "a", "b", "_"] }],
+      // single-character identifiers. Exceptions: `a`/`b` (sort comparators),
+      // `_` (unused-param convention).
+      "id-length": ["error", { min: 2, properties: "never", exceptions: ["a", "b", "_"] }],
     },
   },
   {
