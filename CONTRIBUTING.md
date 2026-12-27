@@ -25,7 +25,7 @@ target path.
 npm ci
 npm test              # vitest — the full unit suite
 npm run lint          # eslint (typescript-eslint strict)
-npm run markdownlint  # every Markdown file except the changelog and fixtures
+npm run markdownlint  # every Markdown file except the changelog, the fixtures and the PR template
 npm run knip          # exports and dependencies that nothing uses
 npm run prettier:check
 npm run build         # tsc for every .ts file outside fixtures/, root config files included
@@ -62,6 +62,12 @@ points:
 
 ## Pull request process
 
+**Before a feature PR:** a new feature (an input, an output, or a change to how
+a review works) starts as a
+[feature request](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml),
+so the design is agreed with the maintainer before you write code. A bug fix can
+go straight to a PR.
+
 1. **Branch from `main`** with a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `ci/`, `chore/`)
 2. **Keep PRs focused** — one logical change per PR
@@ -69,12 +75,18 @@ points:
    [Build & test](#build--test)) before pushing
 4. **Use a Conventional Commit PR title** (`feat: …`, `fix: …`) — PRs are
    squash-merged and the title becomes the changelog entry
-5. **Required checks must pass** — CI runs the same commands, plus a gitleaks
+5. **Fill out the PR template** — its checklist covers steps 3 and 4, tests and
+   docs
+6. **Required checks must pass** — CI runs the same commands, plus a gitleaks
    scan for committed secrets
 
 ## Issues
 
-- **Bug reports** and **feature requests**: open a GitHub issue
+- **Bug reports**: use the
+  [bug report form](https://github.com/aliasunder/umm-actually/issues/new?template=bug_report.yml)
+- **Feature requests**: use the
+  [feature request form](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml)
+  — required before a feature PR
 - **Security issues**: see [SECURITY.md](./SECURITY.md) — report privately,
   not as a public issue
 

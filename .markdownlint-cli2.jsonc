@@ -10,6 +10,8 @@
     "CHANGELOG.md",
     // Test fixtures, not documentation
     "fixtures/**",
+    // Starts a pull request description, so it has no top-level heading
+    ".github/PULL_REQUEST_TEMPLATE.md",
   ],
   "gitignore": true,
 }
