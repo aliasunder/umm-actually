@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a problem with the umm-actually action
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Say what happened and what you expected. If the pull request is public, link to it.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The `uses:` line of the umm-actually step in your workflow.
+      placeholder: "uses: aliasunder/umm-actually@v1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Run log
+      description: >-
+        The log of the umm-actually step, from the workflow run's page. It lists
+        your input values, and GitHub replaces your secrets with `***`. This
+        issue is public, so remove file names or other text that you want to
+        keep private.
+      render: text
+    validations:
+      required: false
