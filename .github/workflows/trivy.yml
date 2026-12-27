@@ -5,6 +5,8 @@ name: Trivy
 # the base image.
 on:
   pull_request:
+  # A release ends with a changelog commit on main, so its image is scanned
+  # right after it is published
   push:
     branches: [main]
   schedule:
