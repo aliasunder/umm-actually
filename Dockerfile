@@ -1,6 +1,6 @@
-# Base image digest-pinned (same idiom as SHA-pinned actions in ci.yml) — the
-# image builds on the consumer's runner, so a mutated tag would flow straight
-# into the container that holds github_token and openrouter_api_key.
+# Base image digest-pinned (same idiom as SHA-pinned actions in ci.yml), because
+# a mutated tag would flow straight into the container that holds github_token
+# and openrouter_api_key.
 # Dependabot (docker ecosystem) keeps the digest current.
 
 # Production dependencies — cached independently of source changes
@@ -23,6 +23,12 @@ RUN npx tsc
 # Runtime stage: dist + production node_modules, nothing else
 FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /app
+# The action runs only `node`, so the package managers of the base image are
+# removed. npm also bundles packages with known vulnerabilities, which no lock
+# file here can update.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
