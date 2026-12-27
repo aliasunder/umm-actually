@@ -387,7 +387,9 @@ files. Prefer SDK-provided types over redefining shapes.
 - Full detail stays in the run log; text posted to the PR never carries
   internal paths, stack traces or implementation state. The check run's
   failure summary is the exception: it carries `describeError` output so an
-  operator sees why a phase or the run failed.
+  operator sees why a phase or the run failed. Dollar amounts in OpenRouter's
+  error text reach neither place, because anyone can read both on a public
+  repository.
 - Reject explicitly instead of normalizing silently when the normalized
   value would post or write the wrong thing. User-supplied identifiers that
   arrive in mixed case (URLs, headers) are compared case-insensitively,
