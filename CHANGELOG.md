@@ -16,6 +16,51 @@
 
 
 
+
+## [1.0.0] — 2026-12-27
+
+### Features
+
+- **replay:** Choice of cases by id, and a short replay in the guide (#234)
+- GLM 5.3 Flash as the default model, with a DeepSeek V4.1 Flash fallback (#240)
+- **review:** Search before a missing-claim finding, and loose matchers accepted on control calls (#208)
+- Replies to earlier findings in the next review round (#205)
+- Shared, cacheable prompt for the calls of a split review (#182)
+- Cached prompt tokens in the cost summary (#168)
+
+### Bug Fixes
+
+- **review:** Line numbers in the file text the model reads (#209)
+- Startup errors that name every input as the workflow spells it (#236)
+- OpenRouter's listed slug for the default model (#235)
+- **review:** High severity only for proven findings, and confidence as the tie-break (#202)
+- Retry for a GLM 5.3 Flash review written without reasoning, and a new provider choice for each retry (#220)
+- Retry for a review that comes back blank (#177)
+- **review:** Reachability proof for findings that depend on a runtime state (#174)
+
+### Refactoring
+
+- Separate context assembly step in the review pipeline (#187)
+
+### Documentation
+
+- Versioning policy for 1.x, v1 in the examples, and cost and data notes in Setup (#242)
+- Replies that an agent posts through a maintainer's account (#232)
+- Guarded example workflow and complete setup steps in the README (#238)
+- Update CHANGELOG.md for v0.5.2
+
+### CI / Infrastructure
+
+- Self-review of the pull request's head commit (#243)
+
+### Maintenance
+
+- Replay command that scores prompt and model changes on past reviews (#180)
+- **deps-dev:** Patched minimatch and cross-spawn, minimatch override removed (#183)
+- **deps-dev:** Bump the development group with 2 updates (#167)
+- **deps:** Bump actions/create-github-app-token from 3.4.0 to 3.5.0 (#166)
+- **deps:** Bump node from `115c028` to `57701ab` (#165)
+
 ## [0.5.2] — 2026-12-19
 
 ### Documentation
