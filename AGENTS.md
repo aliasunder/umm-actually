@@ -19,8 +19,8 @@ its callers, and pre-existing bugs in traced code are valid findings.
   settings.json            # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
   hooks/
     install-deps.sh        # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
-assets/                    # the README's picture of a finding (light, dark) and the preview card for shared links (the SVG is its source)
 action.yml                 # action metadata — inputs/outputs, runs.using: docker
+assets/                    # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
 Dockerfile                 # multi-stage: build (tsc) → slim runtime
 fixtures/                  # test fixtures (event payloads, sample diff, LLM responses)
 scripts/

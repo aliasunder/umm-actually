@@ -6,11 +6,11 @@
 
 LLM-powered pull request review as a GitHub Action. One consolidated review per PR with inline findings, powered by any model on [OpenRouter](https://openrouter.ai).
 
-This is one of its findings, posted on a PR in this repository and fixed before the merge:
+umm-actually posted this finding on a PR in its own repository, and it was fixed before the merge:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/finding-dark.webp">
-  <img src="./assets/finding-light.webp" width="776" alt="Inline comment by the umm-actually bot on src/config.ts: a high-severity finding that an empty conventions_budget_tokens stops the review, with a failure scenario and a folded suggested fix">
+  <img src="./assets/finding-light.webp" width="776" alt="Inline comment by the umm-actually bot on src/config.ts: a high-severity finding that an empty conventions_budget_tokens fails the run instead of taking its documented default, with a failure scenario and a collapsed suggested fix">
 </picture>
 
 ## What it does
