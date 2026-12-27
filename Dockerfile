@@ -23,6 +23,12 @@ RUN npx tsc
 # Runtime stage: dist + production node_modules, nothing else
 FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /app
+# The base image ships npm, npx, corepack and yarn. The action runs only
+# `node`, and their bundled packages have known vulnerabilities that no lock
+# file here can update.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./

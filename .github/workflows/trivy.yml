@@ -1,0 +1,73 @@
+name: Trivy
+
+# Scans the action's Docker image for known vulnerabilities that already have a
+# fix. Dependabot reads the lock file, so it misses the packages that come with
+# the base image.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, because a vulnerability can be disclosed after the release that
+    # contains it. Monday 09:23 UTC, away from the busy start of the hour.
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+
+# A new push to a PR replaces its running scan
+concurrency:
+  group: trivy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The image a pull request would ship. Fails on a High or Critical finding.
+  trivy-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build -t umm-actually-scan .
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: umm-actually-scan
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # The image of the newest release, which workflows on the major tag run.
+  # Reports to the Security tab and never fails on a finding.
+  trivy-published:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # uploads the results to the Security tab
+    steps:
+      # The upload step reads the commit from the checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan the published image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/${{ github.repository }}:latest
+          scanners: vuln
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-results.sarif
+
+      - name: Upload the results to the Security tab
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-published-image
