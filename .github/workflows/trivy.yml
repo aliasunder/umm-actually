@@ -9,6 +9,7 @@ on:
   # right after it is published
   push:
     branches: [main]
+    paths: [CHANGELOG.md]
   schedule:
     # Weekly, because a vulnerability can be disclosed after the release that
     # contains it. Monday 09:23 UTC, away from the busy start of the hour.
@@ -54,11 +55,6 @@ jobs:
       contents: read
       security-events: write # uploads the results to the Security tab
     steps:
-      # The upload step reads the commit from the checkout
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
       - name: Scan the published image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -72,4 +68,5 @@ jobs:
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-results.sarif
+          # A fixed name, so that alerts still close after this file or job is renamed
           category: trivy-published-image
