@@ -10,7 +10,7 @@ This is one of its findings, posted on [a PR in this repository](https://github.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/finding-dark.webp">
-  <img src="./assets/finding-light.webp" width="776" alt="An inline comment by the umm-actually bot under an added line in src/config.ts. Title: Default conventions_budget_tokens to 8000 for an empty input. High severity, correctness, high confidence. The comment says that the docs promise a default for an empty value but the code rejects it, and gives a failure scenario: a workflow passes an unset variable, and the review never runs. A suggested fix is folded below.">
+  <img src="./assets/finding-light.webp" width="776" alt="Inline comment by the umm-actually bot on src/config.ts: a high-severity finding that an empty conventions_budget_tokens stops the review, with a failure scenario and a folded suggested fix">
 </picture>
 
 ## What it does
