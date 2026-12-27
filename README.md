@@ -1,6 +1,17 @@
 # umm-actually
 
+[![CI](https://img.shields.io/github/actions/workflow/status/aliasunder/umm-actually/ci.yml?branch=main&logo=github&label=CI&cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/aliasunder/umm-actually?cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/releases)
+[![GitHub Marketplace](https://img.shields.io/badge/GitHub_Marketplace-7c3aed?logo=github)](https://github.com/marketplace/actions/umm-actually)
+
 LLM-powered pull request review as a GitHub Action. One consolidated review per PR with inline findings, powered by any model on [OpenRouter](https://openrouter.ai).
+
+umm-actually posted this finding on a PR in its own repository, and it was fixed before the merge:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/finding-dark.webp">
+  <img src="./assets/finding-light.webp" width="776" alt="Inline comment by the umm-actually bot on src/config.ts: a high-severity finding that an empty conventions_budget_tokens fails the run instead of taking its documented default, with a failure scenario and a collapsed suggested fix">
+</picture>
 
 ## What it does
 
