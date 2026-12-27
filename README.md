@@ -1,7 +1,7 @@
 # umm-actually
 
 [![CI](https://img.shields.io/github/actions/workflow/status/aliasunder/umm-actually/ci.yml?branch=main&logo=github&label=CI&cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/actions/workflows/ci.yml)
-[![Trivy](https://img.shields.io/github/actions/workflow/status/aliasunder/umm-actually/trivy.yml?branch=main&logo=github&label=Trivy&cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/actions/workflows/trivy.yml)
+[![Image scan: Trivy](https://img.shields.io/badge/image_scan-Trivy-1904da?logo=trivy)](https://github.com/aliasunder/umm-actually/actions/workflows/trivy.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/aliasunder/umm-actually?cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/releases)
 [![GitHub Marketplace](https://img.shields.io/badge/GitHub_Marketplace-7c3aed?logo=github)](https://github.com/marketplace/actions/umm-actually)
 

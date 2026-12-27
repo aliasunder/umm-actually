@@ -6,7 +6,11 @@ body:
     id: problem
     attributes:
       label: What went wrong?
-      description: Say what happened and what you expected. If the pull request is public, link to it.
+      description: >-
+        Say what happened and what you expected. If it happened on a public pull
+        request, link to it. Report a security problem privately instead, as the
+        [security policy](https://github.com/aliasunder/umm-actually/security/policy)
+        explains.
     validations:
       required: true
 
@@ -26,8 +30,8 @@ body:
       description: >-
         The log of the umm-actually step, from the workflow run's page. It lists
         your input values, and GitHub replaces your secrets with `***`. This
-        issue is public, so remove file names or other text that you want to
-        keep private.
+        issue is public, so remove code, file names or other text that you want
+        to keep private.
       render: text
     validations:
       required: false
