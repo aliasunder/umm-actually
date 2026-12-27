@@ -7,11 +7,11 @@ so the contribution loop is simple.
 
 A Docker-based GitHub Action that reviews pull requests with an LLM via
 [OpenRouter](https://openrouter.ai) and posts one consolidated PR review with
-inline findings. TypeScript inside, Node 24, strict mode throughout.
+inline findings. TypeScript inside, Node 26, strict mode throughout.
 
 ## Prerequisites
 
-- Node.js 24 (an `.nvmrc` is provided — `nvm use`)
+- Node.js 26 (an `.nvmrc` is provided — `nvm use`)
 - Docker (for the image build check)
 
 **Windows:** this repo uses symlinks (`CLAUDE.md → AGENTS.md`). Run

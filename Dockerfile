@@ -3,15 +3,17 @@
 # and openrouter_api_key.
 # Dependabot (docker ecosystem) keeps the digest current.
 
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS base
+
 # Production dependencies — cached independently of source changes
-FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS prod-deps
+FROM base AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts: the prepare script runs husky, a devDependency absent here
 RUN npm ci --omit=dev --ignore-scripts
 
 # Build stage: dev dependencies + TypeScript compile
-FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
+FROM base AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts: skip husky's git-hook install — no .git in the image
@@ -21,14 +23,12 @@ COPY src ./src
 RUN npx tsc
 
 # Runtime stage: dist + production node_modules, nothing else
-FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+FROM base
 WORKDIR /app
-# The action runs only `node`, so the package managers of the base image are
-# removed. npm also bundles packages with known vulnerabilities, which no lock
-# file here can update.
-RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
-      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
-      /usr/local/bin/yarn /usr/local/bin/yarnpkg
+# The action runs only `node`, so the base image's npm is removed. npm also
+# bundles packages with known vulnerabilities, which no lock file here can
+# update.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
