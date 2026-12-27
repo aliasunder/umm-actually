@@ -222,12 +222,19 @@ const fittedMaxOutputTokens = ({
   return fittedCeiling
 }
 
-/** Caps the message at 200 characters because provider error bodies, and the
- *  model's own key names in a schema mismatch, can run long and the ladder's
- *  final error joins every attempt's summary into one line. */
+/** A dollar amount, such as `$20`, `$160.03` or `$1,250.75`. */
+const DOLLAR_AMOUNT = /\$\d+(?:,\d{3})*(?:\.\d+)?/g
+
+/** - Leaves out dollar amounts, because OpenRouter's error for a spent budget
+ *    names the budget and the amount used, and anyone can read the run log and
+ *    the check run of a public repository.
+ *  - Caps the message at 200 characters, because provider error bodies, and the
+ *    model's own key names in a schema mismatch, can run long and the ladder's
+ *    final error joins every attempt's summary into one line. */
 const summarizeError = (error: unknown): string => {
   const maxSummaryLength = 200
-  const message = error instanceof Error ? error.message : String(error)
+  const rawMessage = error instanceof Error ? error.message : String(error)
+  const message = rawMessage.replace(DOLLAR_AMOUNT, "$…")
 
   if (message.length <= maxSummaryLength) return message
 

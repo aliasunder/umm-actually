@@ -2786,6 +2786,48 @@ describe("requestReview", () => {
     expect(stub.modelCalls).toHaveLength(1)
   })
 
+  it("leaves dollar amounts out of the log and the error when a budget is spent", async () => {
+    const spentBudgetError = makeStatusError(
+      403,
+      "Workspace weekly budget of $1,250 exceeded. $1,250.75 of $1,250 used; resets 2027-01-04T00:00:00.000Z.",
+    )
+    const stub = makeClientStubs({ modelResults: [{ error: spentBudgetError }] })
+    const { client, logger } = makeClient(stub)
+    const expectedSummary =
+      "HTTP 403: Workspace weekly budget of $… exceeded. $… of $… used; resets 2027-01-04T00:00:00.000Z."
+
+    await expect(client.requestReview(requestParams, logger)).rejects.toThrow(
+      new ReviewRequestError({
+        message: `OpenRouter auth/credit error — aborting without fallback: z-ai/glm-5.3-flash: api_error (${expectedSummary})`,
+        attempts: [
+          {
+            model: "z-ai/glm-5.3-flash",
+            outcome: "api_error",
+            promptTokens: null,
+            cachedPromptTokens: null,
+            completionTokens: null,
+            costUsd: null,
+            durationMs: null,
+            errorSummary: expectedSummary,
+          },
+        ],
+        keyRejected: true,
+      }),
+    )
+    expect(logsWithMessage(logger, "review attempt failed")).toEqual([
+      {
+        level: "warn",
+        message: "review attempt failed",
+        data: {
+          model: "z-ai/glm-5.3-flash",
+          modelAttemptNumber: 1,
+          outcome: "api_error",
+          errorSummary: expectedSummary,
+        },
+      },
+    ])
+  })
+
   it.each([401, 402, 403])(
     "aborts the ladder after exactly one call on a %d",
     async (statusCode) => {
