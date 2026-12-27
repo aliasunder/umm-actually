@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
   <!-- Source of social-preview.png, the picture that shared links to the repository show.
-       After a change, render the PNG again and upload it under Settings, Social preview:
+       After a change, run this in assets/ to render the PNG again:
        rsvg-convert social-preview.svg | magick - +dither -colors 32 PNG8:social-preview.png
+       Then upload the PNG under the repository's Settings, Social preview.
        The text is stored as outlines, so it looks the same without the fonts (JetBrains Mono, DejaVu Sans). -->
   <rect width="1280" height="640" fill="#0d1117"/>
 

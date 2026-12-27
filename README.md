@@ -6,7 +6,7 @@
 
 LLM-powered pull request review as a GitHub Action. One consolidated review per PR with inline findings, powered by any model on [OpenRouter](https://openrouter.ai).
 
-This is one of its findings, posted on [a PR in this repository](https://github.com/aliasunder/umm-actually/pull/99#discussion_r4051088763) and fixed before the merge:
+This is one of its findings, posted on a PR in this repository and fixed before the merge:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/finding-dark.webp">
