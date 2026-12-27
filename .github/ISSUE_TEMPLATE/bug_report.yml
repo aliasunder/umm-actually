@@ -2,15 +2,20 @@ name: Bug report
 description: Report a problem with the umm-actually action
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: >-
+        Report a security problem privately, not here. The
+        [security policy](https://github.com/aliasunder/umm-actually/security/policy)
+        says how.
+
   - type: textarea
     id: problem
     attributes:
       label: What went wrong?
       description: >-
         Say what happened and what you expected. If it happened on a public pull
-        request, link to it. Report a security problem privately instead, as the
-        [security policy](https://github.com/aliasunder/umm-actually/security/policy)
-        explains.
+        request, link to it.
     validations:
       required: true
 
@@ -28,10 +33,10 @@ body:
     attributes:
       label: Run log
       description: >-
-        The log of the umm-actually step, from the workflow run's page. It lists
-        your input values, and GitHub replaces your secrets with `***`. This
-        issue is public, so remove code, file names or other text that you want
-        to keep private.
+        Paste the log of the umm-actually step from the workflow run's page.
+        GitHub has already replaced your secrets with `***`. The log still shows
+        your input values, and this issue is public, so remove any code, file
+        name or other text that you want to keep private.
       render: text
     validations:
       required: false

@@ -63,11 +63,11 @@ points:
 
 ## Pull request process
 
-**Before a feature PR:** a new feature (an input, an output, or a change to how
-a review works) starts as a
-[feature request](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml),
-so the design is agreed with the maintainer before you write code. Any other
-change, such as a bug fix or a docs fix, can go straight to a PR.
+**Before a feature PR:** open a
+[feature request](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml)
+and wait for the maintainer to agree to the design before you write code. A
+feature is a new input, a new output, or a change to how a review works. A bug
+fix, a docs fix or any other change can go straight to a PR.
 
 1. **Branch from `main`** with a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `ci/`, `chore/`)
@@ -76,10 +76,10 @@ change, such as a bug fix or a docs fix, can go straight to a PR.
    [Build & test](#build--test)) before pushing
 4. **Use a Conventional Commit PR title** (`feat: …`, `fix: …`) — PRs are
    squash-merged and the title becomes the changelog entry
-5. **Fill out the PR template** — its checklist covers steps 3 and 4, tests and
-   docs
-6. **Required checks must pass** — CI runs the same commands, a gitleaks scan
-   for committed secrets and a Trivy scan of the Docker image
+5. **Fill out the PR template** — say what the PR changes and why, and tick each
+   checklist item that applies
+6. **Required checks must pass** — CI runs the step 3 commands, plus the
+   gitleaks and Trivy scans
 
 ## Issues
 
