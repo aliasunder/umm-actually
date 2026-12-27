@@ -1,6 +1,17 @@
 # umm-actually
 
+[![CI](https://img.shields.io/github/actions/workflow/status/aliasunder/umm-actually/ci.yml?branch=main&logo=github&label=CI&cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/aliasunder/umm-actually?cacheSeconds=43200)](https://github.com/aliasunder/umm-actually/releases)
+[![GitHub Marketplace](https://img.shields.io/badge/GitHub_Marketplace-7c3aed?logo=github)](https://github.com/marketplace/actions/umm-actually)
+
 LLM-powered pull request review as a GitHub Action. One consolidated review per PR with inline findings, powered by any model on [OpenRouter](https://openrouter.ai).
+
+This is one of its findings, posted on [a PR in this repository](https://github.com/aliasunder/umm-actually/pull/99#discussion_r4051088763) and fixed before the merge:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/finding-dark.webp">
+  <img src="./assets/finding-light.webp" width="776" alt="An inline comment by the umm-actually bot under an added line in src/config.ts. Title: Default conventions_budget_tokens to 8000 for an empty input. High severity, correctness, high confidence. The comment says that the docs promise a default for an empty value but the code rejects it, and gives a failure scenario: a workflow passes an unset variable, and the review never runs. A suggested fix is folded below.">
+</picture>
 
 ## What it does
 
