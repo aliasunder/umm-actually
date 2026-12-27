@@ -15,21 +15,32 @@ updates:
       # deliberate decision gated on typescript-eslint support.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # The types' major follows the action's Node.js major (package.json
+      # engines). A newer one lets code use APIs the action's Node lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
+  # Batches every action bump, majors included, into one weekly PR. Groups
+  # apply to version updates only, so a security update still arrives as
+  # its own PR.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
   # Keeps the digest-pinned FROM lines in the Dockerfile current when
-  # upstream node:24-slim rebuilds (e.g. Debian security releases).
+  # upstream node:26-slim rebuilds (e.g. Debian security releases).
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     ignore:
-      # A base-image major is a Node.js major — the action pins
-      # engines >=24 <25 (.nvmrc, package.json). Node version
-      # upgrades are deliberate, not dependency churn.
+      # A base-image major is a Node.js major, and the action runs on one
+      # major (package.json engines, .nvmrc). Node version upgrades are
+      # deliberate, not dependency churn.
       - dependency-name: node
         update-types: ["version-update:semver-major"]
