@@ -8,4 +8,4 @@
 - [ ] Every command under [Build & test](https://github.com/aliasunder/umm-actually/blob/main/CONTRIBUTING.md#build--test) passes
 - [ ] New or changed behavior has a test
 - [ ] If this adds a feature, the description links its feature request
-- [ ] If behavior changed, the README, `action.yml` and AGENTS.md describe the new behavior
+- [ ] If behavior changed, every document that describes it is updated, such as the README, `action.yml`, SECURITY.md or AGENTS.md

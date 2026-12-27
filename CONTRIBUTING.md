@@ -33,7 +33,8 @@ docker build .        # what CI's smoke step runs
 ```
 
 All of these must pass before pushing — CI runs the same steps. CI also runs
-gitleaks, which scans the commit history for secrets.
+gitleaks, which scans the commit history for secrets, and Trivy, which scans the
+Docker image for known vulnerabilities.
 
 `npm ci` installs a pre-commit hook. It type-checks the whole project and runs
 knip on it, then runs ESLint, markdownlint and Prettier on the staged `.ts`,
@@ -65,8 +66,8 @@ points:
 **Before a feature PR:** a new feature (an input, an output, or a change to how
 a review works) starts as a
 [feature request](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml),
-so the design is agreed with the maintainer before you write code. A bug fix can
-go straight to a PR.
+so the design is agreed with the maintainer before you write code. Any other
+change, such as a bug fix or a docs fix, can go straight to a PR.
 
 1. **Branch from `main`** with a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `ci/`, `chore/`)
@@ -77,8 +78,8 @@ go straight to a PR.
    squash-merged and the title becomes the changelog entry
 5. **Fill out the PR template** — its checklist covers steps 3 and 4, tests and
    docs
-6. **Required checks must pass** — CI runs the same commands, plus a gitleaks
-   scan for committed secrets
+6. **Required checks must pass** — CI runs the same commands, a gitleaks scan
+   for committed secrets and a Trivy scan of the Docker image
 
 ## Issues
 
