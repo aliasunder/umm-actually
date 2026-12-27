@@ -25,7 +25,7 @@ target path.
 npm ci
 npm test              # vitest — the full unit suite
 npm run lint          # eslint (typescript-eslint strict)
-npm run markdownlint  # every Markdown file except the changelog and fixtures
+npm run markdownlint  # every Markdown file except the changelog, the fixtures and the PR template
 npm run knip          # exports and dependencies that nothing uses
 npm run prettier:check
 npm run build         # tsc for every .ts file outside fixtures/, root config files included
@@ -33,7 +33,8 @@ docker build .        # what CI's smoke step runs
 ```
 
 All of these must pass before pushing — CI runs the same steps. CI also runs
-gitleaks, which scans the commit history for secrets.
+gitleaks, which scans the commit history for secrets, and Trivy, which scans the
+Docker image for known vulnerabilities.
 
 `npm ci` installs a pre-commit hook. It type-checks the whole project and runs
 knip on it, then runs ESLint, markdownlint and Prettier on the staged `.ts`,
@@ -62,6 +63,12 @@ points:
 
 ## Pull request process
 
+**Before a feature PR:** open a
+[feature request](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml)
+and wait for the maintainer to agree to the design before you write code. A
+feature is a new input, a new output, or a change to how a review works. A bug
+fix, a docs fix or any other change can go straight to a PR.
+
 1. **Branch from `main`** with a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `ci/`, `chore/`)
 2. **Keep PRs focused** — one logical change per PR
@@ -69,12 +76,18 @@ points:
    [Build & test](#build--test)) before pushing
 4. **Use a Conventional Commit PR title** (`feat: …`, `fix: …`) — PRs are
    squash-merged and the title becomes the changelog entry
-5. **Required checks must pass** — CI runs the same commands, plus a gitleaks
-   scan for committed secrets
+5. **Fill out the PR template** — say what the PR changes and why, and tick each
+   checklist item that applies
+6. **Required checks must pass** — CI runs the step 3 commands, plus the
+   gitleaks and Trivy scans
 
 ## Issues
 
-- **Bug reports** and **feature requests**: open a GitHub issue
+- **Bug reports**: use the
+  [bug report form](https://github.com/aliasunder/umm-actually/issues/new?template=bug_report.yml)
+- **Feature requests**: use the
+  [feature request form](https://github.com/aliasunder/umm-actually/issues/new?template=feature_request.yml)
+  — required before a feature PR
 - **Security issues**: see [SECURITY.md](./SECURITY.md) — report privately,
   not as a public issue
 
