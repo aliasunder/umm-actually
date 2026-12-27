@@ -4,7 +4,7 @@ import { normalizeWorkspacePath } from "./workspace-path.js"
 
 /** A kept finding whose `file` matched a known path only after each `&quot;`
  *  in it was decoded to `"`. */
-export type UnescapedFileRewrite = {
+type UnescapedFileRewrite = {
   /** `file` exactly as the model wrote it, `&quot;` included. */
   writtenFile: string
   finding: Finding

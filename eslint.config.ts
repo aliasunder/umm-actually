@@ -15,6 +15,19 @@ export default defineConfig(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
+      // AGENTS.md → Code style: arrow functions over `function` declarations.
+      // Function expressions stay allowed, for code that needs its own `this`.
+      "func-style": ["error", "expression"],
+      // AGENTS.md → Code style: `type` over `interface`.
+      "@typescript-eslint/consistent-type-definitions": ["error", "type"],
+      // AGENTS.md → Code style: early returns over nested if/else.
+      "no-else-return": "error",
+      // AGENTS.md → Code style: no chained ternaries.
+      "no-nested-ternary": "error",
+      // AGENTS.md → Code style: explicit names over abbreviations, so no
+      // single-character identifiers. Exceptions: `i` (loop index), `a`/`b`
+      // (sort comparators), `_` (unused-param convention).
+      "id-length": ["error", { min: 2, properties: "never", exceptions: ["i", "a", "b", "_"] }],
     },
   },
   {

@@ -87,11 +87,11 @@ export type CheckRunConclusion = "success" | "neutral" | "failure" | "cancelled"
 
 export type CheckRunOutput = { title: string; summary: string }
 
-export type DiffFetchResult = { kind: "ok"; diff: string } | { kind: "too_large" }
+type DiffFetchResult = { kind: "ok"; diff: string } | { kind: "too_large" }
 
-export type SubmitReviewResult = { url: string }
+type SubmitReviewResult = { url: string }
 
-export type UpsertCommentResult = { url: string; created: boolean }
+type UpsertCommentResult = { url: string; created: boolean }
 
 /** An existing inline review comment, with both positions GitHub tracks.
  *  - `line` is its place on the latest diff, and null when GitHub can't place it
@@ -112,7 +112,7 @@ export type ExistingReviewComment = {
   maintainerReplies: string[]
 }
 
-export type ExistingIssueComment = {
+type ExistingIssueComment = {
   body: string
   /** GitHub writes this as ISO 8601, in UTC. */
   createdAt: string
@@ -120,7 +120,7 @@ export type ExistingIssueComment = {
 
 /** Outcome of posting the inline-findings review: `rejected` is GitHub's
  *  422 on the comment anchors — the caller falls back to issue comments. */
-export type FindingsReviewResult = { kind: "ok"; url: string } | { kind: "rejected" }
+type FindingsReviewResult = { kind: "ok"; url: string } | { kind: "rejected" }
 
 export type GithubClient = {
   fetchPullRequest: (params: { prNumber: number }) => Promise<PrContext>

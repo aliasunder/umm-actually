@@ -25,12 +25,18 @@ target path.
 npm ci
 npm test              # vitest — the full unit suite
 npm run lint          # eslint (typescript-eslint strict)
+npm run markdownlint  # markdownlint — every Markdown file except the changelog and fixtures
+npm run knip          # exports and dependencies that nothing uses
 npm run prettier:check
 npm run build         # tsc for every .ts file outside fixtures/, root config files included
 docker build .        # what CI's smoke step runs
 ```
 
-All of these must pass before pushing — CI runs the same steps.
+All of these must pass before pushing — CI runs the same steps, plus a gitleaks
+scan for committed secrets.
+
+The pre-commit hook runs the type check and knip on the whole project, and
+ESLint, markdownlint and Prettier on the staged files.
 
 To see what a prompt or model change does to reviews before it ships, replay past
 pull requests: [scripts/replay/README.md](./scripts/replay/README.md).
@@ -58,12 +64,13 @@ points:
 1. **Branch from `main`** with a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `ci/`, `chore/`)
 2. **Keep PRs focused** — one logical change per PR
-3. **Run the full local check** (test, lint, format, build, docker build)
-   before pushing
+3. **Run the full local check** (every command under
+   [Build & test](#build--test)) before pushing
 4. **Use a Conventional Commit PR title** (`feat: …`, `fix: …`) — PRs are
    squash-merged and the title becomes the changelog entry
-5. **Required checks must pass** — the CI workflow runs format, lint, tests,
-   build, and a Docker build smoke step
+5. **Required checks must pass** — the CI workflow runs format, lint,
+   Markdown lint, knip, tests, build, and a Docker build smoke step, and the
+   Gitleaks workflow scans the history for secrets
 
 ## Issues
 

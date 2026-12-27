@@ -35,6 +35,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Markdown lint
+        run: npm run markdownlint
+
+      - name: Unused exports and dependencies
+        run: npm run knip
+
       - name: Test
         run: npm test
 

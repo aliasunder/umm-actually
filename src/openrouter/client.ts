@@ -10,7 +10,7 @@ import {
   type ReviewResponse,
 } from "../review/finding.js"
 
-export type AttemptOutcome =
+type AttemptOutcome =
   | "accepted"
   | "api_error"
   | "timeout"
@@ -102,7 +102,7 @@ export type AgentLike = {
 /** The one SDK lifecycle hook the client registers: the SDK's report of each
  *  completed model call, which arrives even when the SDK then rejects the
  *  call's final response. */
-export type ModelCallHooks = {
+type ModelCallHooks = {
   PostModelCall: { handler: (report: PostModelCallPayload) => void }[]
 }
 

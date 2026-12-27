@@ -9,13 +9,12 @@ export const FINDING_CATEGORIES = [
   "subtle_bugs",
   "ci",
 ] as const
-export type FindingCategory = (typeof FINDING_CATEGORIES)[number]
 
 export const FINDING_SEVERITIES = ["critical", "high", "medium", "low"] as const
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
 
 export const FINDING_CONFIDENCES = ["high", "medium", "low"] as const
-export type FindingConfidence = (typeof FINDING_CONFIDENCES)[number]
+type FindingConfidence = (typeof FINDING_CONFIDENCES)[number]
 
 /** Higher rank = more severe; used for sorting and threshold comparison. */
 export const SEVERITY_RANK: Record<FindingSeverity, number> = {

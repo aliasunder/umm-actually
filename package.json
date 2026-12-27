@@ -13,13 +13,20 @@
     "prettier:check": "prettier --check .",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "markdownlint": "markdownlint-cli2 \"**/*.md\"",
+    "markdownlint:fix": "markdownlint-cli2 --fix \"**/*.md\"",
+    "knip": "knip",
     "test": "vitest run",
     "test:watch": "vitest",
     "replay": "tsc && node dist/scripts/replay/replay.js",
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{json,md}": "prettier --write",
+    "*.json": "prettier --write",
+    "*.md": [
+      "markdownlint-cli2 --fix",
+      "prettier --write"
+    ],
     "*.ts": [
       "eslint --fix",
       "prettier --write"
@@ -39,6 +46,11 @@
     "parse-diff": "0.14.0",
     "zod": "4.6.7"
   },
+  "overrides": {
+    "micromark-extension-math": {
+      "katex": "0.18.2"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@stylistic/eslint-plugin": "6.1.0",
@@ -48,7 +60,9 @@
     "eslint-config-prettier": "10.2.0",
     "husky": "9.1.7",
     "jiti": "2.7.0",
+    "knip": "6.57.0",
     "lint-staged": "17.7.1",
+    "markdownlint-cli2": "0.25.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",

@@ -25,7 +25,7 @@
  */
 
 /** One section of the shared instructions that a pass applies. */
-export type PassSection = {
+type PassSection = {
   subject: string
   /** What the scope line calls the section in the system prompt. */
   name: string

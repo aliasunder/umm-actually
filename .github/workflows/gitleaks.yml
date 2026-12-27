@@ -1,0 +1,43 @@
+name: Gitleaks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitleaks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A branch ruleset names a required check by its job ID, so the ID names the tool.
+  gitleaks:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # SHA-256 of the linux_x64 archive. It changes with GITLEAKS_VERSION; the
+      # release's checksums.txt lists the new value.
+      GITLEAKS_ARCHIVE_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 0 fetches every commit, because a secret stays readable in history
+          # after a later commit deletes it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${ARCHIVE}"
+          echo "${GITLEAKS_ARCHIVE_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          tar -xzf "${ARCHIVE}" -C /usr/local/bin gitleaks
+
+      # HEAD is the ref under test: a pull request's merge commit, or main.
+      # Scanning --all would let another branch's findings fail this check.
+      - name: Scan the ref's full history
+        run: gitleaks detect --source . --log-opts="HEAD" --redact --verbose
