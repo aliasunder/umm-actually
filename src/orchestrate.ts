@@ -96,7 +96,7 @@ export type GenerateFindings = (reviewContext: ReviewContext) => Promise<Structu
 
 /** How each review phase ended; a failed phase's findings are absent from
  *  the run and its reason is the error text, not a remediation. */
-export type PhaseStatus =
+type PhaseStatus =
   { phase: string; status: "completed" } | { phase: string; status: "failed"; reason: string }
 
 export type OrchestrateResult = {

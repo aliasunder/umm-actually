@@ -1,2 +1,5 @@
 npx tsc --noEmit
-npx lint-staged
+npx knip
+# markdownlint's ignore list matches relative paths only, and lint-staged passes
+# absolute ones by default, so --relative keeps --fix away from the fixtures.
+npx lint-staged --relative

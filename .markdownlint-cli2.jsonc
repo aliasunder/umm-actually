@@ -1,0 +1,15 @@
+{
+  "config": {
+    // Line length — Prettier handles wrapping
+    "MD013": false,
+    // Inline HTML — READMEs use it for badges, images and details/summary
+    "MD033": false,
+  },
+  "ignores": [
+    // Written by the release workflow
+    "CHANGELOG.md",
+    // Test fixtures, not documentation
+    "fixtures/**",
+  ],
+  "gitignore": true,
+}

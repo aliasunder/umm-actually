@@ -1,0 +1,4 @@
+{
+  "project": ["src/**/*.ts", "scripts/**/*.ts"],
+  "ignoreDependencies": ["@openrouter/sdk"]
+}

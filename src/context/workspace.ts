@@ -10,9 +10,9 @@ import {
 } from "./doc-mentions.js"
 import { extractImportSpecifiers, resolveImportSpecifier } from "./import-resolution.js"
 
-export type BudgetedFiles = { files: PromptFile[]; remainingTokens: number }
+type BudgetedFiles = { files: PromptFile[]; remainingTokens: number }
 
-export type RelatedFilesResult = {
+type RelatedFilesResult = {
   files: PromptFile[]
   excludedByCapPaths: string[]
 }

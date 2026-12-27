@@ -103,7 +103,7 @@ export const DEFAULT_DIFF_EXCLUDE_PATTERNS = [
   "**/*.map",
 ]
 
-export type DiffExcludeConfig = {
+type DiffExcludeConfig = {
   /** The built-in list, or empty when a leading "none" disabled it. Kept
    *  separate: a negated gitattributes entry exempts a file from this tier
    *  but never from diff_exclude_paths patterns. */
@@ -114,7 +114,7 @@ export type DiffExcludeConfig = {
 /** Parses the diff_exclude_paths action input. A leading "none" disables
  *  the built-in default list; additional patterns extend whatever base
  *  survives. An empty input keeps the full default list. */
-const diffExcludePathsInput = z.string().transform((value, ctx) => {
+const diffExcludePathsInput = z.string().transform((value, ctx): DiffExcludeConfig => {
   const entries = value
     .split(",")
     .map((entry) => entry.trim())
