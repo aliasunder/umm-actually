@@ -32,7 +32,7 @@ updates:
         patterns:
           - "*"
 
-  # Keeps the digest-pinned FROM lines in the Dockerfile current when
+  # Keeps the digest-pinned FROM line in the Dockerfile current when
   # upstream node:26-slim rebuilds (e.g. Debian security releases).
   - package-ecosystem: docker
     directory: /
