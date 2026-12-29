@@ -257,9 +257,6 @@ files. Prefer SDK-provided types over redefining shapes.
   implementation. Pin dependency overrides to exact versions, and pin a dev
   tool used locally and in CI to one version — never a package manager's
   current version or an npm wrapper fetching an unverified binary.
-- Apply available security fixes for dependencies, also for tools: when a parent
-  package blocks the update, add an exact override scoped to that parent and
-  remove it once the parent allows the fix.
 - Prefer simple over clever, and before settling, ask whether fewer moving
   parts do the job. A dead-code claim is proven by enumerating every
   trigger, not by log silence.
