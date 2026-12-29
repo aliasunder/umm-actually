@@ -336,6 +336,7 @@ files. Prefer SDK-provided types over redefining shapes.
   a structural check against a stand-in.
 - Test a workflow shell snippet under `bash -e` before committing — Actions
   runs `run:` steps with errexit, so use `if/then/fi` over `[ test ] && cmd`.
+  NEVER run a line that pushes, tags or publishes: test the step's other lines.
 - When unsure a test can fail for the right reason, mutate the production
   code and watch it fail — for that specific reason.
 - Filter tests seed data both inside AND outside the filter — exclusion
