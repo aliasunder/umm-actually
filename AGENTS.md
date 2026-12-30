@@ -15,26 +15,26 @@ its callers, and pre-existing bugs in traced code are valid findings.
 ## Structure
 
 ```text
-.claude/            # committed Claude Code session hooks (the rest of .claude/ is gitignored)
-  settings.json     # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
+.claude/ # committed Claude Code session hooks (rest gitignored)
+  settings.json # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
   hooks/
     install-deps.sh # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
-action.yml          # action metadata — inputs/outputs, runs.using: docker
-assets/             # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
-Dockerfile          # multi-stage: build (tsc) → slim runtime
-fixtures/           # test fixtures (event payloads, sample diff, LLM responses)
+action.yml # action metadata — inputs/outputs, runs.using: docker
+assets/ # README finding image (light/dark), link preview card (SVG includes render/upload steps)
+Dockerfile # multi-stage: build (tsc) → slim runtime
+fixtures/ # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
-  replay/           # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
+  replay/ # replays past PRs through the engine without posting, compares findings to judged claims (its README.md), excluded from action image
 src/
-  main.ts           # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
-  config.ts         # action inputs → validated ActionConfig, plus the input and output names
-  logger.ts         # structured JSON logger — levels, child contexts, lazy props
-  github/           # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/       # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
-  diff/             # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
-  context/          # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
-  review/           # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
-  orchestrate.ts    # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
+  main.ts # entrypoint: collects/validates inputs, wires clients into orchestrate, sets outputs, closes check run on cancellation signals, exits explicitly
+  config.ts # input/output names, action inputs → validated ActionConfig
+  logger.ts # structured JSON logger — levels, child contexts, lazy props
+  github/ # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
+  openrouter/ # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
+  diff/ # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
+  context/ # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
+  review/ # pure review logic (model-call function from caller): finding schema, phases + stage dispatch, prompt, non-finding and unknown-file filters, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
+  orchestrate.ts # pipeline. createPromptedGenerateFindings builds the per-phase model call the stage dispatcher runs
 ```
 
 ## Module layering
@@ -100,9 +100,8 @@ files. Prefer SDK-provided types over redefining shapes.
   whose fallback catches the rest unnamed. A param read only for truthiness
   becomes a `boolean`, never a value-or-`""` sentinel. Prefer type-only
   imports over structural duplication, and never clone an interface.
-- After `parseConfig`, use `undefined` or `null` for absence.
-- Never prefix functions returning edited values with `with`. Keep it for
-  callback wrappers like `withDeadline`.
+- For internal absence (settings, helper results), use `undefined` or `null`,
+  never placeholders (`""`, `{}`, `"none"`). Honor raw SDK inputs and explicit off switches.
 - Code is immutable by default; avoid `let`. A `reduce` must return a new
   accumulator each step. When mutation is genuinely needed, add a comment
   justifying it. Prefer the non-mutating array methods
@@ -115,9 +114,11 @@ files. Prefer SDK-provided types over redefining shapes.
   keeps its domain prefix (`statusInput → statusValues`). Value-returning
   functions name what they return (`getX`, not `ensureX`); side-effect
   functions say what they do; every name carries the noun it acts on, and a
-  converter goes input noun → output noun. Never end a name with `Of`
-  (`findPhaseResult`, not `phaseResultOf`); rename an existing one only when
-  a change already touches it. Every term in a name must make sense to a
+  converter goes input noun → output noun. Never end names with `Of`
+  (`findPhaseResult`, not `phaseResultOf`) or prefix functions returning
+  edited values with `with`. Keep `with` for callback wrappers (`withDeadline`).
+  For either rule, rename only when changing the named code.
+  Every term in a name must make sense to a
   reader who never saw the change's planning. Booleans are named for the
   affirmative state, and a boolean that gates a step is named for that step
   (`needsPriorityDocFloor`). A generic destructured key keeps its source
@@ -216,8 +217,8 @@ files. Prefer SDK-provided types over redefining shapes.
   conditional spreads and `.filter(Boolean)` are both fine — pick whichever
   reads clearer; don't convert mechanically. Name non-trivial `.filter()`
   predicates.
-- Validation errors state the rule once and identify the rejected input. Omit
-  secrets.
+- If a validation rule can fail several ways, state it once per message,
+  then give the input value (only the input name for secrets).
 - Each try/catch encloses one operation with one failure meaning. Broad
   catch-alls are banned; a bare `try/finally` for resource scoping is fine.
   Use `async/await` over `.catch()` chains.
@@ -287,8 +288,9 @@ files. Prefer SDK-provided types over redefining shapes.
 - Under the two-bar rule, a test must (1) fail when the behavior breaks and
   (2) pass only because the intended behavior occurred. Five traps break
   bar 2: **silent no-op** (assert the trigger happened, not just that state
-  was retained), **wrong-error** (`rejects.toThrow()` with no argument
-  matches ANY error — assert the specific message), **early-return** (assert
+  was retained), **wrong-error** (bare `rejects.toThrow()` matches any error —
+  assert the specific message and build the fixture to allow only the intended
+  rejection), **early-return** (assert
   a side effect only the intended path produces), **wrong-item** (assert the
   specific expected item, not just "something came back"), **coincidental
   equality** (when production and test read the same source, both being
@@ -332,8 +334,9 @@ files. Prefer SDK-provided types over redefining shapes.
   timers; the policy itself (attempt count, backoff) is usually testable
   pure. When timing is the contract, assert outcomes after advancing the
   clock, never the tick-by-tick schedule.
-- Unless the timeout is under test, set test timeouts to at least 10 s, or about
-  30 s for Git or child processes.
+- Be generous unless testing the limit. Allow about 30 s per test running
+  Git or child processes and ≥10 s for deadlines injected just to let
+  work finish. Only deadline tests use tight or expired deadlines.
 - Production code never carries test-serving structure (extra branches or
   cache keys that exist only to isolate tests); tests own isolation through
   factories and `vi.resetModules`. One module-scope `env-var` read with a
@@ -349,9 +352,9 @@ files. Prefer SDK-provided types over redefining shapes.
 - Test a workflow shell snippet under `bash -e` before committing — Actions
   runs `run:` steps with errexit, so use `if/then/fi` over `[ test ] && cmd`.
   NEVER run a line that pushes, tags or publishes: test the step's other lines.
-- Commit real edits before mutating. Revert only the mutation.
-- When unsure a test can fail for the right reason, mutate the production
-  code and watch it fail — for that specific reason.
+- If unsure a test can fail for the right reason, commit real edits, mutate
+  production code, verify the test fails for that reason, then revert only
+  the mutation.
 - Filter tests seed data both inside AND outside the filter — exclusion
   is half the behavior.
 - Stub SDK clients are plain objects injected through factories — no HTTP
@@ -374,11 +377,10 @@ files. Prefer SDK-provided types over redefining shapes.
 - A function that logs takes `(params, logger)`, and the logger is required.
   Thread the caller's logger into domain functions so deep events inherit
   request context.
-- An I/O client never truncates its output or returns data that exists only
-  for logging; presentation limits belong to the consumer, and the client
-  logs at the site. A reason string or error summary the client composes
-  for display may cap its own length (`summarizeError` keeps 200
-  characters).
+- I/O clients log at the source, never truncate output or return log-only data,
+  and leave display limits to consumers. Clients may cap reasons and error
+  summaries for display. Only above 200 UTF-16 code units does `summarizeError`
+  shorten the redacted message to `message.slice(0, 200).toWellFormed()` plus `…`.
 - Levels are **error** (failed, needs attention), **warn** (degraded but
   handled — state the fallback taken), **info** (state changes an operator
   cares about), and **debug** (diagnostic detail, off by default). Per-item
