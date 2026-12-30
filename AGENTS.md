@@ -15,26 +15,26 @@ its callers, and pre-existing bugs in traced code are valid findings.
 ## Structure
 
 ```text
-.claude/             # committed Claude Code session hooks (the rest of .claude/ is gitignored)
-  settings.json      # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
+.claude/            # committed Claude Code session hooks (the rest of .claude/ is gitignored)
+  settings.json     # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
   hooks/
-    install-deps.sh  # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
-action.yml           # action metadata — inputs/outputs, runs.using: docker
-assets/              # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
-Dockerfile           # multi-stage: build (tsc) → slim runtime
-fixtures/            # test fixtures (event payloads, sample diff, LLM responses)
+    install-deps.sh # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
+action.yml          # action metadata — inputs/outputs, runs.using: docker
+assets/             # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
+Dockerfile          # multi-stage: build (tsc) → slim runtime
+fixtures/           # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
-  replay/            # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
+  replay/           # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
 src/
-  main.ts            # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
-  config.ts          # action inputs → validated ActionConfig, plus the input and output names
-  logger.ts          # structured JSON logger — levels, child contexts, lazy props
-  github/            # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/        # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
-  diff/              # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
-  context/           # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
-  review/            # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
-  orchestrate.ts     # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
+  main.ts           # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
+  config.ts         # action inputs → validated ActionConfig, plus the input and output names
+  logger.ts         # structured JSON logger — levels, child contexts, lazy props
+  github/           # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
+  openrouter/       # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
+  diff/             # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
+  context/          # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
+  review/           # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
+  orchestrate.ts    # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
 ```
 
 ## Module layering
@@ -216,8 +216,8 @@ files. Prefer SDK-provided types over redefining shapes.
   conditional spreads and `.filter(Boolean)` are both fine — pick whichever
   reads clearer; don't convert mechanically. Name non-trivial `.filter()`
   predicates.
-- When a rule can fail several ways, state it once, then identify the input.
-  Omit secrets.
+- Validation errors state the rule once and identify the rejected input. Omit
+  secrets.
 - Each try/catch encloses one operation with one failure meaning. Broad
   catch-alls are banned; a bare `try/finally` for resource scoping is fine.
   Use `async/await` over `.catch()` chains.
@@ -332,8 +332,8 @@ files. Prefer SDK-provided types over redefining shapes.
   timers; the policy itself (attempt count, backoff) is usually testable
   pure. When timing is the contract, assert outcomes after advancing the
   clock, never the tick-by-tick schedule.
-- Unless testing the limit, allow at least 10 s and about 30 s for Git or child
-  processes.
+- Unless the timeout is under test, set test timeouts to at least 10 s, or about
+  30 s for Git or child processes.
 - Production code never carries test-serving structure (extra branches or
   cache keys that exist only to isolate tests); tests own isolation through
   factories and `vi.resetModules`. One module-scope `env-var` read with a
@@ -454,9 +454,9 @@ files. Prefer SDK-provided types over redefining shapes.
   about what the old text got wrong. Before cutting "redundant" reviewed
   copy, check why it exists; a behavior change replaces only the clause it
   made stale.
-- Check prices and limits on current vendor pages. Limit `SECURITY.md` to data
-  flow and what reporters need, including scope, intended behavior and
-  protections a bypass defeats.
+- Check prices and limits on current vendor pages.
+- Limit `SECURITY.md` to data flow and what reporters need, including scope,
+  intended behavior and protections a bypass defeats.
 - Make each README section serve both the GitHub App and `GITHUB_TOKEN` setups
   or name the setup it covers, and explain the second setup's limitations, so
   readers know which instructions apply to their token.
