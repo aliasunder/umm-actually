@@ -15,26 +15,26 @@ its callers, and pre-existing bugs in traced code are valid findings.
 ## Structure
 
 ```text
-.claude/                   # committed Claude Code session hooks (the rest of .claude/ is gitignored)
-  settings.json            # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
+.claude/             # committed Claude Code session hooks (the rest of .claude/ is gitignored)
+  settings.json      # SessionStart + PostToolUse(EnterWorktree) → install-deps.sh
   hooks/
-    install-deps.sh        # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
-action.yml                 # action metadata — inputs/outputs, runs.using: docker
-assets/                    # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
-Dockerfile                 # multi-stage: build (tsc) → slim runtime
-fixtures/                  # test fixtures (event payloads, sample diff, LLM responses)
+    install-deps.sh  # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
+action.yml           # action metadata — inputs/outputs, runs.using: docker
+assets/              # README picture of a finding (light, dark) and the preview card for shared links (its SVG holds the render and upload steps)
+Dockerfile           # multi-stage: build (tsc) → slim runtime
+fixtures/            # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
-  replay/                  # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
+  replay/            # replay command: runs past pull requests through the engine, posts nothing, compares the findings with judged claims (its README.md); not part of the action image
 src/
-  main.ts                  # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
-  config.ts                # action inputs → validated ActionConfig, plus the input and output names
-  logger.ts                # structured JSON logger — levels, child contexts, lazy props
-  github/                  # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
-  openrouter/              # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
-  diff/                    # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
-  context/                 # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
-  review/                  # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
-  orchestrate.ts           # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
+  main.ts            # entrypoint — collects/validates inputs, wires clients into orchestrate, sets outputs, closes the check run on cancellation signals, exits explicitly
+  config.ts          # action inputs → validated ActionConfig, plus the input and output names
+  logger.ts          # structured JSON logger — levels, child contexts, lazy props
+  github/            # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
+  openrouter/        # OpenRouter I/O: default models, review requests through @openrouter/agent, response validation (schema, blank review, skipped reasoning), per-attempt and shared review deadlines, retry ladder, cost summary
+  diff/              # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
+  context/           # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
+  review/            # pure review logic (the model call is a function the caller passes in): finding schema, phases + stage dispatch, prompt, non-finding filter, unknown-file filter, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
+  orchestrate.ts     # pipeline, plus createPromptedGenerateFindings, which builds the per-phase model call the stage dispatcher runs
 ```
 
 ## Module layering
@@ -60,6 +60,9 @@ Values an SDK util already parses arrive pre-parsed in `RawInputs` (the type
 in `config.ts`, built by `collectRawInputs` in `main.ts`). Our own validation
 rules live in `config.ts`. Zod validates the things that are genuinely ours:
 LLM structured output and action config.
+
+Keep provider details in `github/` or `openrouter/` and review logic out of
+both. Decide separately on a second provider adapter.
 
 Types are colocated with the code that uses them — no standalone types
 files. Prefer SDK-provided types over redefining shapes.
@@ -97,6 +100,9 @@ files. Prefer SDK-provided types over redefining shapes.
   whose fallback catches the rest unnamed. A param read only for truthiness
   becomes a `boolean`, never a value-or-`""` sentinel. Prefer type-only
   imports over structural duplication, and never clone an interface.
+- After `parseConfig`, use `undefined` or `null` for absence.
+- Never prefix functions returning edited values with `with`. Keep it for
+  callback wrappers like `withDeadline`.
 - Code is immutable by default; avoid `let`. A `reduce` must return a new
   accumulator each step. When mutation is genuinely needed, add a comment
   justifying it. Prefer the non-mutating array methods
@@ -210,6 +216,8 @@ files. Prefer SDK-provided types over redefining shapes.
   conditional spreads and `.filter(Boolean)` are both fine — pick whichever
   reads clearer; don't convert mechanically. Name non-trivial `.filter()`
   predicates.
+- When a rule can fail several ways, state it once, then identify the input.
+  Omit secrets.
 - Each try/catch encloses one operation with one failure meaning. Broad
   catch-alls are banned; a bare `try/finally` for resource scoping is fine.
   Use `async/await` over `.catch()` chains.
@@ -248,6 +256,7 @@ files. Prefer SDK-provided types over redefining shapes.
   hand-rolled parsing; with none, exact-value comparison beats string
   surgery. Parse genuinely varying structured strings with a declarative,
   doc-commented regex (named groups), not index arithmetic.
+- Use Luxon (`DateTime`) for dates. Never do `Date` arithmetic.
 - An internal cap on text (`conventionsCharacterCap`) never leaves half a
   surrogate pair at the cut (`toWellFormed()`).
 - Lint-enforce mechanically checkable conventions. Prefer curated exceptions
@@ -305,6 +314,7 @@ files. Prefer SDK-provided types over redefining shapes.
   cleanup at the end of a test body is skipped when an assertion throws. Use
   Vitest helpers (`vi.mocked`, `vi.restoreAllMocks`) over module-level `let`
   plumbing.
+- Stop all writers before deleting a temp folder.
 - `it.each` is only for identical assertion shapes, with labeled case
   objects and `$label` in the title (a bare `%i` placeholder is fine when the
   primitive itself names the case). Structurally different checks get
@@ -322,6 +332,8 @@ files. Prefer SDK-provided types over redefining shapes.
   timers; the policy itself (attempt count, backoff) is usually testable
   pure. When timing is the contract, assert outcomes after advancing the
   clock, never the tick-by-tick schedule.
+- Unless testing the limit, allow at least 10 s and about 30 s for Git or child
+  processes.
 - Production code never carries test-serving structure (extra branches or
   cache keys that exist only to isolate tests); tests own isolation through
   factories and `vi.resetModules`. One module-scope `env-var` read with a
@@ -337,12 +349,16 @@ files. Prefer SDK-provided types over redefining shapes.
 - Test a workflow shell snippet under `bash -e` before committing — Actions
   runs `run:` steps with errexit, so use `if/then/fi` over `[ test ] && cmd`.
   NEVER run a line that pushes, tags or publishes: test the step's other lines.
+- Commit real edits before mutating. Revert only the mutation.
 - When unsure a test can fail for the right reason, mutate the production
   code and watch it fail — for that specific reason.
 - Filter tests seed data both inside AND outside the filter — exclusion
   is half the behavior.
 - Stub SDK clients are plain objects injected through factories — no HTTP
   mocking libraries.
+- Only tests go directly in `__tests__/`. Put test-only helpers in
+  `__tests__/helpers/` and input files in `fixtures/`. Move loose helpers you
+  touch.
 - Every test file maps to a real source module. Never create a second test
   file for one module only to mock it differently;
   `vi.mock(path, { spy: true })` keeps the real implementation while one
@@ -351,6 +367,7 @@ files. Prefer SDK-provided types over redefining shapes.
 
 ## Logging & observability
 
+- Cap log fields only in `logger.ts`.
 - Use `logger.ts`, never `console.log`. The logger stamps info, warn and
   error entries with the caller's file and line (`source`), so never add a
   hand-maintained module tag.
@@ -437,6 +454,9 @@ files. Prefer SDK-provided types over redefining shapes.
   about what the old text got wrong. Before cutting "redundant" reviewed
   copy, check why it exists; a behavior change replaces only the clause it
   made stale.
+- Check prices and limits on current vendor pages. Limit `SECURITY.md` to data
+  flow and what reporters need, including scope, intended behavior and
+  protections a bypass defeats.
 - Make each README section serve both the GitHub App and `GITHUB_TOKEN` setups
   or name the setup it covers, and explain the second setup's limitations, so
   readers know which instructions apply to their token.
