@@ -43,7 +43,7 @@
     "@openrouter/agent": "1.3.2",
     "env-var": "8.0.0",
     "luxon": "3.7.2",
-    "parse-diff": "0.14.0",
+    "parse-diff": "0.15.0",
     "zod": "4.6.7"
   },
   "overrides": {
