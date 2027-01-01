@@ -5,9 +5,11 @@ import envVar from "env-var"
 import { ACTION_INPUT_NAMES, ACTION_OUTPUT_NAMES, parseConfig, type RawInputs } from "./config.js"
 import { createContextReader } from "./context/workspace.js"
 import { createGithubClient } from "./github/client.js"
+import { resolvePullRequestEvent } from "./github/event.js"
 import { createLogger, describeError } from "./logger.js"
 import { createOpenRouterClient } from "./openrouter/client.js"
 import { createPromptedGenerateFindings, orchestrate } from "./orchestrate.js"
+import { resolvePullRequestSettings } from "./pull-request-settings.js"
 
 const actionStartedAt = performance.now()
 const logger = createLogger("umm-actually")
@@ -106,25 +108,38 @@ const collectRawInputs = (): RawInputs => ({
 })
 
 try {
-  const config = parseConfig(collectRawInputs())
+  const workflowInputs = collectRawInputs()
+
+  // Only the inputs that a comment on the PR cannot set are taken from here. The
+  // rest can still change, so they come from `config` below
+  const { githubToken, openrouterApiKey, prNumberOverride } = parseConfig(workflowInputs)
+  core.setSecret(githubToken)
+  core.setSecret(openrouterApiKey)
+
+  const workspaceRoot = envVar.from(process.env).get("GITHUB_WORKSPACE").required().asString()
+  const { owner, repo } = context.repo
+  const githubClient = createGithubClient({ octokit: getOctokit(githubToken), owner, repo }, logger)
+  const resolvedEvent = resolvePullRequestEvent(
+    { eventName: context.eventName, payload: context.payload, prNumberOverride },
+    logger,
+  )
+  const { config, pullRequestSettings } = await resolvePullRequestSettings(
+    { workflowInputs, resolvedEvent, githubClient },
+    logger,
+  )
+
   const reviewDeadline = actionStartedAt + config.reviewTimeoutSeconds * 1000
   const remainingReviewMs = (): number => {
     return Math.max(0, reviewDeadline - performance.now())
   }
-  core.setSecret(config.githubToken)
-  core.setSecret(config.openrouterApiKey)
-
-  const workspaceRoot = envVar.from(process.env).get("GITHUB_WORKSPACE").required().asString()
-  const octokit = getOctokit(config.githubToken)
-  const { owner, repo } = context.repo
 
   const result = await orchestrate(
     {
       config,
+      pullRequestSettings,
       remainingReviewMs,
-      eventName: context.eventName,
-      payload: context.payload,
-      githubClient: createGithubClient({ octokit, owner, repo }, logger),
+      resolvedEvent,
+      githubClient,
       contextReader: createContextReader(
         {
           workspaceRoot,
@@ -143,7 +158,7 @@ try {
           // createOpenRouterClient takes no logger because each review phase
           // passes its own phase-tagged logger to requestReview
           openrouterClient: createOpenRouterClient({
-            agent: new OpenRouterAgent({ apiKey: config.openrouterApiKey }),
+            agent: new OpenRouterAgent({ apiKey: openrouterApiKey }),
             requestTimeoutMs: config.requestTimeoutSeconds * 1000,
             remainingReviewMs,
           }),

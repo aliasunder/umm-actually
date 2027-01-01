@@ -532,6 +532,24 @@ describe("buildStatusComment", () => {
     expect(body.split("\n")[0]).toBe("<!-- umm-actually-status -->")
   })
 
+  it("renders the PR's own settings above the collapsed context notes", () => {
+    const body = buildStatusComment({
+      sha: "abc123def456abc123def456abc123def456abc1",
+      isFirstRun: true,
+      postedCount: 0,
+      unpostedCount: 0,
+      totalCount: 0,
+      droppedByCap: [],
+      model: "anthropic/claude-sonnet-4-6",
+      contextNotes: ["a context note"],
+      pullRequestSettingsNote: "This PR's own settings: `phases=parallel`.",
+    })
+
+    expect(body).toBe(
+      `${STATUS_ANCHOR}\n\n**umm-actually** reviewed at \`abc123d\`\n\nNo findings above threshold.\n\n_This PR's own settings: \`phases=parallel\`._\n\n<details>\n<summary>Context notes</summary>\n\n- a context note\n\n</details>\n\n---\n*umm-actually · anthropic/claude-sonnet-4-6*`,
+    )
+  })
+
   it("renders a clean first run", () => {
     const body = buildStatusComment({
       sha: "abc123def456abc123def456abc123def456abc1",

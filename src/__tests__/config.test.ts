@@ -7,6 +7,7 @@ import {
   ACTION_OUTPUT_NAMES,
   DEFAULT_DIFF_EXCLUDE_PATTERNS,
   parseConfig,
+  validateInputs,
   type RawInputs,
 } from "../config.js"
 
@@ -638,5 +639,51 @@ describe("parseConfig", () => {
         'invalid action inputs — github_token: a value is required; max_findings: "-1" is not a positive integer',
       ),
     )
+  })
+})
+
+describe("validateInputs", () => {
+  it("returns the config parseConfig returns when every input is valid", () => {
+    const rawInputs = makeRawInputs()
+
+    expect(validateInputs(rawInputs)).toEqual({ status: "valid", config: parseConfig(rawInputs) })
+  })
+
+  it("lists every problem under its input's name instead of throwing", () => {
+    expect(
+      validateInputs(makeRawInputs({ contextBudgetTokens: "abc", phases: "paralel" })),
+    ).toEqual({
+      status: "invalid",
+      problems: [
+        'phases: "paralel" is not one of combined | parallel | sequential',
+        'context_budget_tokens: "abc" is not a positive integer',
+      ],
+    })
+  })
+
+  it.each([
+    { text: "false", value: false },
+    { text: "False", value: false },
+    { text: "true", value: true },
+    { text: "", value: true },
+  ])('reads the boolean text "$text" as $value', ({ text, value }) => {
+    const rawInputs = makeRawInputs({
+      traceRelatedFiles: text,
+      respectLinguistGenerated: text,
+      costSummary: text,
+    })
+
+    expect(parseConfig(rawInputs)).toMatchObject({
+      traceRelatedFiles: value,
+      respectLinguistGenerated: value,
+      costSummary: value,
+    })
+  })
+
+  it("refuses boolean text that is neither true nor false", () => {
+    expect(validateInputs(makeRawInputs({ traceRelatedFiles: "yes" }))).toEqual({
+      status: "invalid",
+      problems: ['trace_related_files: "yes" is not true or false'],
+    })
   })
 })

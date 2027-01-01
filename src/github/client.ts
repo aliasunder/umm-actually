@@ -118,6 +118,13 @@ type ExistingIssueComment = {
   createdAt: string
 }
 
+/** A comment a person wrote in the PR's conversation. */
+export type UserComment = {
+  authorLogin: string
+  body: string
+  url: string
+}
+
 /** Outcome of posting the inline-findings review: `rejected` is GitHub's
  *  422 on the comment anchors — the caller falls back to issue comments. */
 type FindingsReviewResult = { kind: "ok"; url: string } | { kind: "rejected" }
@@ -139,6 +146,8 @@ export type GithubClient = {
   postIssueComment: (params: { prNumber: number; body: string }) => Promise<{ url: string }>
   fetchBotReviewComments: (params: { prNumber: number }) => Promise<ExistingReviewComment[]>
   fetchBotIssueComments: (params: { prNumber: number }) => Promise<ExistingIssueComment[]>
+  fetchUserComments: (params: { prNumber: number }) => Promise<UserComment[]>
+  canWriteToRepository: (login: string) => Promise<boolean>
   upsertSummaryComment: (params: {
     prNumber: number
     body: string
@@ -234,6 +243,42 @@ const reviewThreadsResponseSchema = z.object({
             isResolved: z.boolean(),
             openingComment: z.object({ nodes: z.array(threadCommentSchema) }),
             latestComments: z.object({ nodes: z.array(threadCommentSchema) }),
+          }),
+        ),
+      }),
+    }),
+  }),
+})
+
+/** One page of the PR's conversation, asked for from the newest comment back.
+ *  Within a page, GitHub still returns the oldest comment first. */
+const PULL_REQUEST_COMMENTS_QUERY = `
+query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $prNumber) {
+      comments(last: 100, before: $cursor) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes {
+          author { __typename login }
+          body
+          url
+        }
+      }
+    }
+  }
+}`
+
+const pullRequestCommentsResponseSchema = z.object({
+  repository: z.object({
+    pullRequest: z.object({
+      comments: z.object({
+        pageInfo: z.object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() }),
+        nodes: z.array(
+          z.object({
+            /** Null once the author's account is deleted. */
+            author: z.object({ __typename: z.string(), login: z.string() }).nullable(),
+            body: z.string(),
+            url: z.string(),
           }),
         ),
       }),
@@ -479,8 +524,9 @@ export const createGithubClient = (
     return botThreads
   }
 
-  /** Fails closed: a reply can make the bot leave a finding out, so an author
-   *  whose permission is unknown counts as one who can't write. */
+  /** Fails closed, so an author whose permission is unknown counts as one who
+   *  can't write. A reply can make the bot leave a finding out, and a comment
+   *  with settings decides what a review costs. */
   const canWriteToRepository = async (login: string): Promise<boolean> => {
     try {
       const response = await octokit.rest.repos.getCollaboratorPermissionLevel({
@@ -490,10 +536,10 @@ export const createGithubClient = (
       })
       return WRITE_PERMISSIONS.has(permissionResponseSchema.parse(response.data).permission)
     } catch (lookupError) {
-      logger.warn("failed to look up a reply author's permission — ignoring their replies", {
-        login,
-        error: describeError(lookupError),
-      })
+      logger.warn(
+        "failed to look up a comment author's permission — treating them as unable to write",
+        { login, error: describeError(lookupError) },
+      )
       return false
     }
   }
@@ -589,6 +635,47 @@ export const createGithubClient = (
     }
 
     return allComments
+  }
+
+  /** What people wrote in the PR's conversation, newest first. Apps are left
+   *  out. */
+  const fetchUserComments = async ({ prNumber }: { prNumber: number }): Promise<UserComment[]> => {
+    // Each page adds its comments here and names the cursor of the next older one
+    const userComments: UserComment[] = []
+    let cursor: string | null = null
+
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const response = await octokit.graphql(PULL_REQUEST_COMMENTS_QUERY, {
+        owner,
+        repo,
+        prNumber,
+        cursor,
+      })
+      const parsed = pullRequestCommentsResponseSchema.safeParse(response)
+
+      if (!parsed.success) {
+        throw new Error("unexpected pull request comments response shape")
+      }
+      const { pageInfo, nodes: pageComments } = parsed.data.repository.pullRequest.comments
+
+      for (const { author, body, url } of pageComments.toReversed()) {
+        if (author?.__typename === "User") {
+          userComments.push({ authorLogin: author.login, body, url })
+        }
+      }
+
+      if (!pageInfo.hasPreviousPage) break
+      cursor = pageInfo.startCursor
+
+      if (page === MAX_PAGES) {
+        logger.warn("pull request comments page cap reached", {
+          prNumber,
+          userCommentCount: userComments.length,
+        })
+      }
+    }
+
+    return userComments
   }
 
   const upsertSummaryComment = async ({
@@ -721,6 +808,8 @@ export const createGithubClient = (
     postIssueComment,
     fetchBotReviewComments,
     fetchBotIssueComments,
+    fetchUserComments,
+    canWriteToRepository,
     upsertSummaryComment,
     createCheckRun,
     updateCheckRun,

@@ -16,13 +16,20 @@ import {
 import { decodeQuotedFilePaths } from "./diff/quoted-paths.js"
 import { describeError, type Logger } from "./logger.js"
 import type { CheckRunConclusion, CheckRunOutput, GithubClient } from "./github/client.js"
-import { resolvePullRequestEvent, type PrContext } from "./github/event.js"
+import type { PrContext, ResolvedEvent } from "./github/event.js"
 import {
   ReviewRequestError,
   type OpenRouterClient,
   type StructuredReviewResult,
 } from "./openrouter/client.js"
 import { renderCostSummary, type PhaseAttempt } from "./openrouter/cost-summary.js"
+import {
+  renderInvalidSettingsDetail,
+  renderPullRequestSettingsNote,
+  SETTINGS_HELP_LINE,
+  suggestReviewComment,
+  type PullRequestSettings,
+} from "./pull-request-settings.js"
 import type { ContextReader } from "./context/workspace.js"
 import {
   buildStatusComment,
@@ -47,6 +54,7 @@ import {
   findInContextPriorityDocs,
 } from "./review/context-notes.js"
 import type { AttributedFinding, Finding } from "./review/finding.js"
+import { renderCodeSpan } from "./review/markdown.js"
 import { resolveStages, type ReviewPhase } from "./review/phases.js"
 import {
   buildPassMessage,
@@ -113,9 +121,11 @@ export type OrchestrateResult = {
 }
 
 export type OrchestrateDeps = {
+  /** The values in force for this PR: the workflow's inputs, with the PR's own
+   *  settings put over them. */
   config: ActionConfig
-  eventName: string
-  payload: unknown
+  pullRequestSettings: PullRequestSettings
+  resolvedEvent: ResolvedEvent
   githubClient: GithubClient
   contextReader: ContextReader
   generateFindings: GenerateFindings
@@ -144,12 +154,67 @@ const stripAnchorComment = (body: string): string => {
 const buildSkipBody = ({
   reason,
   detail,
+  pullRequestSettingsNote,
 }: {
   reason: string
   detail?: string | undefined
+  pullRequestSettingsNote: string | null
 }): string => {
-  const detailSection = detail ? `\n\n${detail}` : ""
-  return `**umm-actually** — review skipped\n\n${reason}${detailSection}\n\n---\n*umm-actually*`
+  return [
+    "**umm-actually** — review skipped",
+    reason,
+    detail,
+    pullRequestSettingsNote && `_${pullRequestSettingsNote}_`,
+    "---\n*umm-actually*",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+/** What a maintainer can do about a diff over the limit: a comment that raises
+ *  the budget for this PR, or the largest files to leave out. */
+const renderDiffBudgetAdvice = ({
+  reviewableFiles,
+  diffTokens,
+  pullRequestSettings,
+}: {
+  reviewableFiles: parseDiff.File[]
+  diffTokens: number
+  pullRequestSettings: PullRequestSettings
+}): string => {
+  // A diff may use half the budget, so twice its size would just fit. The rest
+  // is room for the diff to grow by a tenth before it is skipped again
+  const BUDGET_PER_DIFF_TOKEN = 2.2
+  const BUDGET_ROUNDING_TOKENS = 100_000
+
+  // Enough to show what makes the diff large without filling the notice
+  const LARGEST_FILES_SHOWN = 5
+
+  const suggestedBudget =
+    Math.ceil((diffTokens * BUDGET_PER_DIFF_TOKEN) / BUDGET_ROUNDING_TOKENS) *
+    BUDGET_ROUNDING_TOKENS
+  const suggestedComment = suggestReviewComment({
+    pullRequestSettings,
+    newSetting: { name: "context_budget_tokens", value: String(suggestedBudget) },
+  })
+
+  const largestFiles = reviewableFiles
+    .map((file) => ({
+      path: newFilePath(file) ?? file.from ?? "(unknown)",
+      tokens: estimateTokens(annotateDiff([file])),
+    }))
+    .toSorted((left, right) => right.tokens - left.tokens)
+    .slice(0, LARGEST_FILES_SHOWN)
+
+  return [
+    "To review this PR anyway, raise its budget with the comment below. The budget has to fit your model's context window, and the comment counts only when its author can write to this repository.",
+    `\`\`\`text\n${suggestedComment}\n\`\`\``,
+    "Or leave files out of the review with `diff_exclude_paths`. The largest files in the diff:",
+    largestFiles
+      .map(({ path, tokens }) => `- ${renderCodeSpan(path)} (${tokens} tokens)`)
+      .join("\n"),
+    SETTINGS_HELP_LINE,
+  ].join("\n\n")
 }
 
 /** A prior bot comment with the time it was posted, an ISO 8601 string in UTC. */
@@ -1070,7 +1135,8 @@ const runReviewPipeline = async (
   },
   logger: Logger,
 ): Promise<OrchestrateResult> => {
-  const { config, githubClient, contextReader, generateFindings } = deps
+  const { config, pullRequestSettings, githubClient, contextReader, generateFindings } = deps
+  const pullRequestSettingsNote = renderPullRequestSettingsNote(pullRequestSettings)
 
   const postSkipReview = async ({
     reason,
@@ -1079,7 +1145,7 @@ const runReviewPipeline = async (
     reason: string
     detail?: string | undefined
   }): Promise<OrchestrateResult> => {
-    const body = buildSkipBody({ reason, detail })
+    const body = buildSkipBody({ reason, detail, pullRequestSettingsNote })
     const { url } = await githubClient.submitReview({
       prNumber: prContext.prNumber,
       commitId: prContext.headSha,
@@ -1087,6 +1153,15 @@ const runReviewPipeline = async (
     })
     logger.info("posted skip review", { reason, reviewUrl: url })
     return { ...SKIPPED_RESULT_BASE, reviewUrl: url, skippedReason: reason }
+  }
+
+  // Reviewing with the workflow's settings instead would cost a review that
+  // nobody asked for
+  if (pullRequestSettings.status === "invalid") {
+    return postSkipReview({
+      reason: "the settings in a comment on this PR can't be used",
+      detail: renderInvalidSettingsDetail(pullRequestSettings),
+    })
   }
 
   const diffResult = await githubClient.fetchDiff({
@@ -1155,6 +1230,7 @@ const runReviewPipeline = async (
   if (diffTokens > diffTokenLimit) {
     return postSkipReview({
       reason: `diff too large for context budget (${diffTokens} tokens, limit ${diffTokenLimit} of ${config.contextBudgetTokens})`,
+      detail: renderDiffBudgetAdvice({ reviewableFiles, diffTokens, pullRequestSettings }),
     })
   }
 
@@ -1396,6 +1472,7 @@ const runReviewPipeline = async (
     model: modelUsed,
     contextNotes,
     ...(conventionsNote && { conventionsNote }),
+    pullRequestSettingsNote,
     incompletePhases: incompletePhaseIds(phases),
     reviewDeadlineExceeded: coverageLostToReviewDeadline,
   })
@@ -1443,7 +1520,7 @@ const runReviewPipeline = async (
   }
 }
 
-/** Runs the full review pipeline — event resolution through review posting —
+/** Runs the full review pipeline — PR-context resolution through review posting —
  *  with all I/O injected through deps so the pipeline is fully testable.
  *  Brackets the pipeline with the branded check run: created once the head
  *  SHA is known, completed with the outcome (or `failure` on a thrown
@@ -1452,7 +1529,7 @@ export const orchestrate = async (
   deps: OrchestrateDeps,
   logger: Logger,
 ): Promise<OrchestrateResult> => {
-  const { config, githubClient } = deps
+  const { config, resolvedEvent, githubClient } = deps
 
   logger.info("review settings from action inputs", {
     model: config.model,
@@ -1474,15 +1551,6 @@ export const orchestrate = async (
     conventionsFile: config.conventionsFile,
     costSummary: config.costSummary,
   })
-
-  const resolvedEvent = resolvePullRequestEvent(
-    {
-      eventName: deps.eventName,
-      payload: deps.payload,
-      prNumberOverride: config.prNumberOverride,
-    },
-    logger,
-  )
 
   if (resolvedEvent.kind === "not_a_pr") {
     logger.info("not a PR event — skipping", { reason: resolvedEvent.reason })

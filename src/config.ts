@@ -55,6 +55,29 @@ const oneOfOrDefault = <Option extends string>(
     )
 }
 
+/** The text a boolean input accepts, in any letter case. */
+const booleanText = z.stringbool({ truthy: ["true"], falsy: ["false"] })
+
+/** A boolean arrives parsed from a workflow (see RawInputs) and as text from a
+ *  comment on the PR. */
+const booleanOrDefault = (defaultValue: boolean) => {
+  return z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value === "") return defaultValue
+      if (typeof value === "boolean") return value
+
+      const parsed = booleanText.safeParse(value)
+
+      if (!parsed.success) {
+        ctx.addIssue({ code: "custom", message: `"${value}" is not true or false` })
+        return z.NEVER
+      }
+      return parsed.data
+    })
+}
+
 /** Ceiling that keeps seconds × 1000 within the 2^31−1 ms timer cap.
  *  Beyond it, setTimeout clamps the delay to 1 ms and every request
  *  would time out instantly. https://nodejs.org/api/timers.html#settimeoutcallback-delay-args */
@@ -195,7 +218,7 @@ const inputsSchema = z.object({
   conventionsBudgetTokens: positiveIntegerOrDefault(8_000),
   phases: oneOfOrDefault(PHASE_MODES, "combined"),
   contextBudgetTokens: positiveIntegerOrDefault(300_000),
-  traceRelatedFiles: z.boolean().default(true),
+  traceRelatedFiles: booleanOrDefault(true),
   // The scans are bounded because missing a related file on a pathological
   // repo costs less than an unbounded walk
   maxScanFiles: positiveIntegerOrDefault(5_000),
@@ -218,8 +241,8 @@ const inputsSchema = z.object({
       .filter((segment) => segment !== "" && segment !== ".")
   }),
   diffExcludePaths: diffExcludePathsInput,
-  respectLinguistGenerated: z.boolean().default(true),
-  costSummary: z.boolean().default(true),
+  respectLinguistGenerated: booleanOrDefault(true),
+  costSummary: booleanOrDefault(true),
   prNumberOverride: optionalPositiveInteger,
 })
 
@@ -274,6 +297,7 @@ export const ACTION_OUTPUT_NAMES = {
  * (it enforces the YAML 1.2 core-schema list — true|True|TRUE and the
  * false equivalents — and throws on anything else, so string→boolean
  * parsing isn't reinvented here) or undefined when the input was empty.
+ * A boolean is text only when a comment on the PR sets it.
  * Collected in main.ts so this module stays pure and testable with plain
  * objects; the remaining validation and coercion happens in parseConfig.
  */
@@ -281,12 +305,12 @@ export type RawInputs = Omit<
   Record<keyof ActionConfig, string>,
   "traceRelatedFiles" | "costSummary" | "respectLinguistGenerated"
 > & {
-  traceRelatedFiles: boolean | undefined
-  costSummary: boolean | undefined
-  respectLinguistGenerated: boolean | undefined
+  traceRelatedFiles: boolean | string | undefined
+  costSummary: boolean | string | undefined
+  respectLinguistGenerated: boolean | string | undefined
 }
 
-const isConfigKey = (key: PropertyKey | undefined): key is keyof ActionConfig => {
+export const isConfigKey = (key: PropertyKey | undefined): key is keyof ActionConfig => {
   return key !== undefined && Object.hasOwn(ACTION_INPUT_NAMES, key)
 }
 
@@ -297,13 +321,25 @@ const describeInputIssue = ({ path, message }: z.core.$ZodIssue): string => {
   return isConfigKey(configKey) ? `${ACTION_INPUT_NAMES[configKey]}: ${message}` : message
 }
 
-export const parseConfig = (rawInputs: RawInputs): ActionConfig => {
+export type InputValidation =
+  { status: "valid"; config: ActionConfig } | { status: "invalid"; problems: string[] }
+
+/** Checks the inputs without throwing. Each problem starts with the name of its
+ *  input. */
+export const validateInputs = (rawInputs: RawInputs): InputValidation => {
   const result = configSchema.safeParse(rawInputs)
 
   if (!result.success) {
-    const issueSummaries = result.error.issues.map(describeInputIssue)
-
-    throw new Error(`invalid action inputs — ${issueSummaries.join("; ")}`)
+    return { status: "invalid", problems: result.error.issues.map(describeInputIssue) }
   }
-  return result.data
+  return { status: "valid", config: result.data }
+}
+
+export const parseConfig = (rawInputs: RawInputs): ActionConfig => {
+  const validation = validateInputs(rawInputs)
+
+  if (validation.status === "invalid") {
+    throw new Error(`invalid action inputs — ${validation.problems.join("; ")}`)
+  }
+  return validation.config
 }
