@@ -79,16 +79,32 @@ const readCommandWords = (commentBody: string): string[] | null => {
     .split(" ")
 }
 
+/** The settings as a comment holds them, so a reader can paste them into one. */
+const writeSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
+  return settings.map(({ name, value }) => `${name}=${value}`).join(" ")
+}
+
 const splitSetting = (word: string): PullRequestSetting | null => {
   const separatorIndex = word.indexOf("=")
 
-  if (separatorIndex === -1) return null
+  // Zero means that the name is missing
+  if (separatorIndex < 1) return null
   return { name: word.slice(0, separatorIndex), value: word.slice(separatorIndex + 1) }
 }
 
 const setsInputByName = (word: string): boolean => {
   const setting = splitSetting(word)
   return setting !== null && inputNames.has(setting.name)
+}
+
+/** Also true for the slips `name: value` and `name = value`. The comment is then
+ *  refused with the reason, where plain text would be passed over in silence. */
+const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<string>): boolean => {
+  if (firstWord.includes("=")) return true
+
+  const [name = ""] = firstWord.split(":", 1)
+  const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
+  return isFollowedByValue && inputNames.has(name)
 }
 
 /** The words of a comment that carries settings, or null for any other comment.
@@ -99,16 +115,18 @@ const readSettingsWords = (commentBody: string): string[] | null => {
 
   if (!words) return null
 
-  const beginsWithSetting = words[0]?.includes("=")
-  return beginsWithSetting || words.some(setsInputByName) ? words : null
+  return beginsWithSetting(words) || words.some(setsInputByName) ? words : null
 }
 
-/** A problem with a name leaves the value out, because someone may have pasted
- *  a key. */
+/** A straight or a curly quotation mark. Phone keyboards insert the curly ones. */
+const QUOTATION_MARK = /["'“”‘’]/
+
+/** A problem that needs no value to be understood leaves it out, and a word that
+ *  is no setting is not repeated, because someone may have pasted a key. */
 const findSettingProblem = (word: string): string | null => {
   const setting = splitSetting(word)
 
-  if (!setting) return `"${word}" is not written as name=value. Notes go on the lines below`
+  if (!setting) return "write every setting as name=value, and notes on the lines below"
 
   if (!settableConfigKeys.has(setting.name)) {
     return `${setting.name}: not a setting that a comment can change`
@@ -122,7 +140,7 @@ const findSettingProblem = (word: string): string | null => {
     return `${setting.name}: put a space, not a comma, before the next setting`
   }
 
-  if (/["']/.test(setting.value)) return `${setting.name}: write the value without quotes`
+  if (QUOTATION_MARK.test(setting.value)) return `${setting.name}: write the value without quotes`
   return null
 }
 
@@ -169,8 +187,10 @@ const checkSettings = (
   workflowInputs: RawInputs,
 ): CheckedSettings => {
   const settings = settingsWords.flatMap((word) => splitSetting(word) ?? [])
+  const wordProblems = settingsWords.flatMap((word) => findSettingProblem(word) ?? [])
   const problems = [
-    ...settingsWords.flatMap((word) => findSettingProblem(word) ?? []),
+    // Several stray words have the same problem
+    ...new Set(wordProblems),
     ...findRepeatedNames(settings).map((name) => `${name}: given more than once`),
   ]
 
@@ -325,7 +345,7 @@ export const resolvePullRequestSettings = async (
   logger.info("settings from a pull request comment applied", {
     commentUrl,
     authorLogin,
-    settings: settings.map(({ name, value }) => `${name}=${value}`).join(" "),
+    settings: writeSettings(settings),
   })
   return {
     config,
@@ -348,8 +368,7 @@ export const renderPullRequestSettingsNote = (
       return renderUnusedCommentNote(pullRequestSettings.unusedCommentUrl)
     case "applied": {
       const { settings, commentUrl, unusedCommentUrl } = pullRequestSettings
-      const settingSpans = settings.map(({ name, value }) => renderCodeSpan(`${name}=${value}`))
-      const settingsNote = `This PR's own settings, from [this comment](${commentUrl}): ${settingSpans.join(", ")}.`
+      const settingsNote = `This PR's own settings, from [this comment](${commentUrl}): ${renderCodeSpan(writeSettings(settings))}.`
       return [settingsNote, renderUnusedCommentNote(unusedCommentUrl)].filter(Boolean).join(" ")
     }
     case "invalid":
@@ -391,5 +410,5 @@ export const suggestReviewComment = ({
     ...settingsInForce.filter((setting) => setting.name !== newSetting.name),
     newSetting,
   ]
-  return [REVIEW_COMMAND, ...settings.map(({ name, value }) => `${name}=${value}`)].join(" ")
+  return `${REVIEW_COMMAND} ${writeSettings(settings)}`
 }

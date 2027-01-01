@@ -173,9 +173,9 @@ To review one PR with other settings, such as a bigger budget for a large diff, 
 
 With the workflow under [Usage](#usage), the comment starts a review with these settings. Every later review of the PR uses them too, and other PRs keep the workflow's settings.
 
-- **What you can set:** every input in the table above except `github_token`, `openrouter_api_key` and `pr_number`. Write each one as `name=value` without quotes on the comment's first line, for example `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. Notes go on the lines below.
+- **What you can set:** every input in the table above except `github_token`, `openrouter_api_key` and `pr_number`. Write each one as `name=value` without quotes, separated by spaces, on the comment's first line, for example `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. Notes go on the lines below.
 - **Whose comments count:** people who can write to the repository. Settings from anyone else are not used, also on their own PR, and the review says so.
-- **How they combine with the workflow's:** a setting replaces the workflow's value. Only `diff_exclude_paths` adds to it, unless it starts with `none`. An empty value, such as `max_findings=`, means what an empty input means.
+- **How they combine with the workflow's:** a setting replaces the workflow's value, and an empty one, such as `max_findings=`, means what an empty input means. Only `diff_exclude_paths` adds to the workflow's list, unless it starts with `none`.
 - **Changing them:** post a new comment. Only the newest comment with settings counts, so repeat the ones you want to keep. A plain `@umm review` keeps them all, and an edited comment counts from the next review.
 - **Ending them:** delete every comment on the PR that has settings.
 - **A wrong setting:** the PR's reviews are skipped, with the reason, until you post a corrected comment or delete the wrong one.

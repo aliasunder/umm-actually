@@ -109,6 +109,14 @@ describe("resolvePullRequestSettings", () => {
         body: "@umm review timed out with status=504",
       },
       {
+        label: "prose that begins with an input's name",
+        body: "@umm review model choice looked wrong",
+      },
+      {
+        label: "prose that names an input further on",
+        body: "@umm review after the workflow gained diff_exclude_paths: see the last run",
+      },
+      {
         label: "a setting below the first line",
         body: "@umm review\ncontext_budget_tokens=600000",
       },
@@ -210,10 +218,25 @@ describe("resolvePullRequestSettings", () => {
       {
         label: "a word that is no setting",
         body: "@umm review please use context_budget_tokens=600000",
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
+        label: "a key after a space, without repeating it",
+        body: "@umm review openrouter_api_key= sk-or-secret",
         problems: [
-          '"please" is not written as name=value. Notes go on the lines below',
-          '"use" is not written as name=value. Notes go on the lines below',
+          "openrouter_api_key: not a setting that a comment can change",
+          "write every setting as name=value, and notes on the lines below",
         ],
+      },
+      {
+        label: "a setting written with a colon, as in a workflow",
+        body: "@umm review context_budget_tokens: 600000",
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
+        label: "a setting with spaces around its equals sign",
+        body: "@umm review context_budget_tokens = 600000",
+        problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
         label: "a name given twice",
@@ -223,6 +246,11 @@ describe("resolvePullRequestSettings", () => {
       {
         label: "a value in quotes",
         body: '@umm review model="openai/gpt-5"',
+        problems: ["model: write the value without quotes"],
+      },
+      {
+        label: "a value in the quotes a phone inserts",
+        body: "@umm review model=“openai/gpt-5”",
         problems: ["model: write the value without quotes"],
       },
       {
@@ -611,7 +639,7 @@ describe("renderPullRequestSettingsNote", () => {
         commentUrl: "https://example.com/1",
         unusedCommentUrl: null,
       },
-      note: "This PR's own settings, from [this comment](https://example.com/1): `context_budget_tokens=600000`, `diff_exclude_paths=docs/**,evals`.",
+      note: "This PR's own settings, from [this comment](https://example.com/1): `context_budget_tokens=600000 diff_exclude_paths=docs/**,evals`.",
     },
     {
       label: "a newer comment that does not count beside the one in force",

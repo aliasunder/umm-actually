@@ -345,7 +345,7 @@ const appliedSettings: PullRequestSettings = {
 }
 
 const appliedSettingsNote =
-  "_This PR's own settings, from [this comment](https://github.com/test/pull/7#issuecomment-1): `context_budget_tokens=500`, `phases=combined`._"
+  "_This PR's own settings, from [this comment](https://github.com/test/pull/7#issuecomment-1): `context_budget_tokens=500 phases=combined`._"
 
 const baseConfig: ActionConfig = {
   githubToken: "ghp_test",
