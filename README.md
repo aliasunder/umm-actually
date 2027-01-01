@@ -178,7 +178,8 @@ The PR's reviews use these settings from then on, and other PRs keep the workflo
 - **What you can set:** every [input](#inputs) except `github_token`, `openrouter_api_key` and `pr_number`.
 - **How to write them:** put only settings after `@umm review` on the first line, as `name=value` without quotes, with a space between two settings: `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. A list can have spaces after its commas. Notes go on the lines below.
 - **Whose comments count:** people who can write to the repository. Settings from anyone else or from an App are not used.
-- **How they combine with the workflow's:** a setting replaces the workflow's value, and an empty one, such as `max_findings=`, works as an empty [input](#inputs) does. Only `diff_exclude_paths` adds to the workflow's list, so an empty one changes nothing. A leading `none` drops the workflow's list and the built-in one.
+- **How they combine with the workflow's:** a setting replaces the workflow's value. An empty one, such as `max_findings=`, works as an empty [input](#inputs) does.
+- **The exception is `diff_exclude_paths`:** it adds to the workflow's list, so an empty one changes nothing. A leading `none` drops the workflow's list and the built-in one.
 - **Changing them:** post a new comment with every setting you want to keep, because only the newest comment with settings counts. A plain `@umm review` changes nothing. Editing a comment starts no review, and the new settings count from the next one.
 - **Ending them:** delete every comment with settings. While one is left, the newest of them counts.
 - **A wrong setting:** the PR's reviews are skipped, with the reason, until you post a corrected comment or delete the wrong one.
