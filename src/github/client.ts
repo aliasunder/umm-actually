@@ -319,8 +319,8 @@ export const createGithubClient = (
   { octokit, owner, repo }: { octokit: OctokitLike; owner: string; repo: string },
   logger: Logger,
 ): GithubClient => {
-  /** Stops each listing at 1,000 comments or threads. The rest is not read, and
-   *  a warning says so. */
+  /** Stops a listing at 1,000 comments or threads. The rest is not read, and a
+   *  warning says so. */
   const MAX_PAGES = 10
   const PER_PAGE = 100
 
@@ -647,11 +647,15 @@ export const createGithubClient = (
   }: {
     prNumber: number
   }): Promise<UserCommentListing> => {
+    /** Reaches every comment of a PR, because GitHub takes no more than 2,500.
+     *  A maintainer's settings then count however many comments follow them. */
+    const MAX_CONVERSATION_PAGES = 25
+
     // Each page adds its comments here and names the cursor of the next older one
     const userComments: UserComment[] = []
     let cursor: string | null = null
 
-    for (let page = 1; page <= MAX_PAGES; page++) {
+    for (let page = 1; page <= MAX_CONVERSATION_PAGES; page++) {
       const response = await octokit.graphql(PULL_REQUEST_COMMENTS_QUERY, {
         owner,
         repo,

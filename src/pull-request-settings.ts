@@ -24,7 +24,7 @@ export type PullRequestSettings = {
   | { status: "applied"; settings: PullRequestSetting[]; commentUrl: string }
   | { status: "invalid"; problems: string[]; commentUrl: string }
   /** A read failed, or comments were left unread and the others have no settings
-   *  in force. So nobody knows whether the PR has settings. */
+   *  in force. So nobody knows whether the PR has settings that count. */
   | { status: "unreadable" }
 )
 
@@ -92,8 +92,9 @@ const formatSettings = (settings: ReadonlyArray<PullRequestSetting>): string => 
  *  - The value may be empty. */
 const SETTING_PATTERN = /^(?<name>[\w-]+)=(?<value>.*)$/
 
-/** Returns the name in lowercase, as the inputs are written, because a phone
- *  keyboard may capitalize it. Returns null for a word that is not a setting. */
+/** Returns the setting with its name in lowercase, as the inputs are written,
+ *  because a phone keyboard may capitalize it. Returns null for a word that is not
+ *  a setting. */
 const parseSetting = (word: string): PullRequestSetting | null => {
   const { name, value } = SETTING_PATTERN.exec(word)?.groups ?? {}
 
@@ -121,7 +122,8 @@ const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<stri
 /** The words of a comment that carries settings, or null for any other comment.
  *  - A line carries settings when it begins with a setting or sets an input by its
  *    name. Any other line is prose, even with an equals sign in it.
- *  - On a line with settings, findSettingProblem refuses every other word. */
+ *  - On a line with settings, findSettingProblem refuses every word that is not a
+ *    setting. */
 const readSettingsWords = (commentBody: string): string[] | null => {
   const words = readCommandWords(commentBody)
 

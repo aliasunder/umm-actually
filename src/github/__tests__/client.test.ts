@@ -1666,9 +1666,9 @@ describe("fetchUserComments", () => {
     expect(listing).toEqual({ comments: [makeUserComment("from a person")], isComplete: true })
   })
 
-  it("stops after ten pages, says that the listing is incomplete and warns", async () => {
+  it("stops after 25 pages, says that the listing is incomplete and warns", async () => {
     const stub = makeOctokitStub({
-      graphqlResponses: Array.from({ length: 10 }, (_, index) => {
+      graphqlResponses: Array.from({ length: 25 }, (_, index) => {
         return commentsPage([makeCommentNode({ body: `page ${index + 1}` })], `cursor-${index + 1}`)
       }),
     })
@@ -1677,24 +1677,24 @@ describe("fetchUserComments", () => {
     const listing = await client.fetchUserComments({ prNumber: 7 })
 
     expect(listing).toEqual({
-      comments: Array.from({ length: 10 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+      comments: Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
       isComplete: false,
     })
     expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([
       {
         level: "warn",
         message: "pull request comments page cap reached",
-        data: { prNumber: 7, userCommentCount: 10 },
+        data: { prNumber: 7, userCommentCount: 25 },
       },
     ])
   })
 
-  it("returns a complete listing without a warning when the tenth page is the last one", async () => {
+  it("returns a complete listing without a warning when the last page it may read is the oldest one", async () => {
     const stub = makeOctokitStub({
-      graphqlResponses: Array.from({ length: 10 }, (_, index) => {
+      graphqlResponses: Array.from({ length: 25 }, (_, index) => {
         return commentsPage(
           [makeCommentNode({ body: `page ${index + 1}` })],
-          index < 9 ? `cursor-${index + 1}` : null,
+          index < 24 ? `cursor-${index + 1}` : null,
         )
       }),
     })
@@ -1703,7 +1703,7 @@ describe("fetchUserComments", () => {
     const listing = await client.fetchUserComments({ prNumber: 7 })
 
     expect(listing).toEqual({
-      comments: Array.from({ length: 10 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+      comments: Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
       isComplete: true,
     })
     expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([])
