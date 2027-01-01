@@ -39,9 +39,9 @@ When `model` is empty or `z-ai/glm-5.3-flash`, with or without a
 such as `:online`, the content goes to that model. If it gives no usable review,
 the content also goes to `deepseek/deepseek-v4.1-flash-1214`, unless you set
 `fallback_model` to another model or to `none`. With any other `model`, a second
-one receives the content only if you name it in `fallback_model`. A comment on a
-PR can change both models for that PR, when its author can write to the
-repository (see [Untrusted input](#untrusted-input)).
+one receives the content only if you name it in `fallback_model`. A comment from
+someone who can write to the repository can change both models for the PR it is
+on (see [Untrusted input](#untrusted-input)).
 
 [Many companies host](https://openrouter.ai/z-ai/glm-5.3-flash/providers) these
 two models, and OpenRouter picks the company for each request. The action tells
@@ -86,10 +86,11 @@ which a PR's author can do, settles no more than leaving it unanswered.
 
 A comment on a PR can change the settings of that PR's reviews, except the two
 credentials and the PR number. So it can raise what a review costs, leave files
-or findings out, or name another model and with it who receives the code. Only
-comments from people who can write to the repository count. As with replies, the
-action checks the account, not who wrote the comment. Branch protection and
-required reviews of the workflow files do not cover these comments.
+or findings out, or send the code to another model and the company that hosts
+it. Only comments from people who can write to the repository count. As with
+replies, the action checks the account, not who wrote the comment. Branch
+protection and required reviews of the workflow files do not cover these
+comments.
 
 ## Reporting a vulnerability
 
