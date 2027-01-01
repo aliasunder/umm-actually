@@ -197,6 +197,11 @@ describe("resolvePullRequestSettings", () => {
         ],
       },
       {
+        label: "a name with a capital letter",
+        body: "@umm review Phases=parallel",
+        settings: [{ name: "phases", value: "parallel" }],
+      },
+      {
         label: "code formatting around a setting",
         body: "@umm review `phases=parallel`",
         settings: [{ name: "phases", value: "parallel" }],
@@ -256,13 +261,18 @@ describe("resolvePullRequestSettings", () => {
         problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
+        label: "a capitalized name with a colon",
+        body: "@umm review Phases: parallel",
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
         label: "a setting with spaces around its equals sign",
         body: "@umm review context_budget_tokens = 600000",
         problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
         label: "a name given twice",
-        body: "@umm review phases=parallel phases=combined",
+        body: "@umm review phases=parallel Phases=combined",
         problems: ["phases: given more than once"],
       },
       {

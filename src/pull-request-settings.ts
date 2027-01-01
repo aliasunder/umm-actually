@@ -95,11 +95,13 @@ const writeSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
  *  - The value may be empty. */
 const SETTING_PATTERN = /^(?<name>[\w-]+)=(?<value>.*)$/
 
+/** The name in lowercase, as the inputs are written, because a phone keyboard may
+ *  capitalize it. */
 const splitSetting = (word: string): PullRequestSetting | null => {
   const { name, value } = SETTING_PATTERN.exec(word)?.groups ?? {}
 
   if (!name || value === undefined) return null
-  return { name, value }
+  return { name: name.toLowerCase(), value }
 }
 
 const setsInputByName = (word: string): boolean => {
@@ -116,7 +118,7 @@ const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<stri
 
   const [name = ""] = firstWord.split(":", 1)
   const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
-  return isFollowedByValue && allInputNames.has(name)
+  return isFollowedByValue && allInputNames.has(name.toLowerCase())
 }
 
 /** The words of a comment that carries settings, or null for any other comment.
