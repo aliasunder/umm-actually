@@ -34,7 +34,7 @@ src/
   diff/ # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
   context/ # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
   review/ # pure review logic (model-call function from caller): finding schema, phases + stage dispatch, prompt, non-finding and unknown-file filters, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
-  pull-request-settings.ts # settings a comment gives one PR: how it is written, whose comment counts, merge over the workflow's inputs, what the review says about them
+  pull-request-settings.ts # settings a comment gives one PR: finds the comment that counts, parses and checks it, merges it over the workflow's inputs, renders what the review says about it
   orchestrate.ts # pipeline. createPromptedGenerateFindings builds the per-phase model call the stage dispatcher runs
 ```
 
@@ -59,7 +59,8 @@ surface first: `@actions/core` ships `getBooleanInput` (strict YAML 1.2
 booleans).
 Values an SDK util already parses arrive pre-parsed in `RawInputs` (the type
 in `config.ts`, built by `collectRawInputs` in `main.ts`). A boolean that a
-comment on the PR sets arrives there as text. Our own validation rules live in
+comment on the PR sets arrives there as text, so a boolean input uses
+`booleanOrDefault` from `config.ts`. Our own validation rules live in
 `config.ts`. Zod validates the things that are genuinely ours: LLM structured
 output and action config.
 
