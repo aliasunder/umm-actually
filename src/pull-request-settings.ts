@@ -357,6 +357,7 @@ export const resolvePullRequestSettings = async (
       pullRequestSettings: { status: "unreadable", unusedCommentUrl: null },
     }
   }
+
   const { comments: userComments, isComplete: allCommentsRead } = userCommentListing
 
   const { settingsCommentInForce, unusedCommentUrl } = await findSettingsInForce(
