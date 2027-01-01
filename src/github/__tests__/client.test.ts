@@ -1634,12 +1634,9 @@ describe("fetchUserComments", () => {
     })
     const { client } = makeClient(stub)
 
-    const listing = await client.fetchUserComments({ prNumber: 7 })
+    const comments = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(listing).toEqual({
-      comments: ["fourth", "third", "second", "first"].map(makeUserComment),
-      isComplete: true,
-    })
+    expect(comments).toEqual(["fourth", "third", "second", "first"].map(makeUserComment))
     expect(stub.graphqlCalls.map((call) => call.parameters)).toEqual([
       { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: null },
       { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: "cursor-of-third" },
@@ -1661,52 +1658,40 @@ describe("fetchUserComments", () => {
     })
     const { client } = makeClient(stub)
 
-    const listing = await client.fetchUserComments({ prNumber: 7 })
+    const comments = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(listing).toEqual({ comments: [makeUserComment("from a person")], isComplete: true })
+    expect(comments).toEqual([makeUserComment("from a person")])
   })
 
-  it("stops after 25 pages, says that the listing is incomplete and warns", async () => {
-    const stub = makeOctokitStub({
-      graphqlResponses: Array.from({ length: 25 }, (_, index) => {
-        return commentsPage([makeCommentNode({ body: `page ${index + 1}` })], `cursor-${index + 1}`)
-      }),
+  /** Pages with one comment each, and nothing older after the last. */
+  const makeCommentPages = (count: number) => {
+    return Array.from({ length: count }, (_, index) => {
+      return commentsPage(
+        [makeCommentNode({ body: `page ${index + 1}` })],
+        index < count - 1 ? `cursor-${index + 1}` : null,
+      )
     })
-    const { client, logger } = makeClient(stub)
+  }
 
-    const listing = await client.fetchUserComments({ prNumber: 7 })
+  it("reads 25 pages, which is every comment GitHub takes on a PR", async () => {
+    const stub = makeOctokitStub({ graphqlResponses: makeCommentPages(25) })
+    const { client } = makeClient(stub)
 
-    expect(listing).toEqual({
-      comments: Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
-      isComplete: false,
-    })
-    expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([
-      {
-        level: "warn",
-        message: "pull request comments page cap reached",
-        data: { prNumber: 7, userCommentCount: 25 },
-      },
-    ])
+    const comments = await client.fetchUserComments({ prNumber: 7 })
+
+    expect(comments).toEqual(
+      Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+    )
   })
 
-  it("returns a complete listing without a warning when the last page it may read is the oldest one", async () => {
-    const stub = makeOctokitStub({
-      graphqlResponses: Array.from({ length: 25 }, (_, index) => {
-        return commentsPage(
-          [makeCommentNode({ body: `page ${index + 1}` })],
-          index < 24 ? `cursor-${index + 1}` : null,
-        )
-      }),
-    })
-    const { client, logger } = makeClient(stub)
+  it("throws after 25 pages when older comments remain", async () => {
+    const stub = makeOctokitStub({ graphqlResponses: makeCommentPages(26) })
+    const { client } = makeClient(stub)
 
-    const listing = await client.fetchUserComments({ prNumber: 7 })
-
-    expect(listing).toEqual({
-      comments: Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
-      isComplete: true,
-    })
-    expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([])
+    await expect(client.fetchUserComments({ prNumber: 7 })).rejects.toThrow(
+      new Error("more pull request comments than the page limit covers"),
+    )
+    expect(stub.graphqlCalls).toHaveLength(25)
   })
 
   it("throws on an answer it cannot read", async () => {

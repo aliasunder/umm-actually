@@ -125,9 +125,6 @@ export type UserComment = {
   url: string
 }
 
-/** Newest first. `isComplete` is false when older comments were not read. */
-export type UserCommentListing = { comments: UserComment[]; isComplete: boolean }
-
 /** Outcome of posting the inline-findings review: `rejected` is GitHub's
  *  422 on the comment anchors — the caller falls back to issue comments. */
 type FindingsReviewResult = { kind: "ok"; url: string } | { kind: "rejected" }
@@ -149,7 +146,7 @@ export type GithubClient = {
   postIssueComment: (params: { prNumber: number; body: string }) => Promise<{ url: string }>
   fetchBotReviewComments: (params: { prNumber: number }) => Promise<ExistingReviewComment[]>
   fetchBotIssueComments: (params: { prNumber: number }) => Promise<ExistingIssueComment[]>
-  fetchUserComments: (params: { prNumber: number }) => Promise<UserCommentListing>
+  fetchUserComments: (params: { prNumber: number }) => Promise<UserComment[]>
   canWriteToRepository: (login: string) => Promise<boolean>
   upsertSummaryComment: (params: {
     prNumber: number
@@ -642,11 +639,7 @@ export const createGithubClient = (
 
   /** What people wrote in the PR's conversation, newest first. Review comments,
    *  Apps and deleted accounts are left out. */
-  const fetchUserComments = async ({
-    prNumber,
-  }: {
-    prNumber: number
-  }): Promise<UserCommentListing> => {
+  const fetchUserComments = async ({ prNumber }: { prNumber: number }): Promise<UserComment[]> => {
     /** Reaches every comment of a PR, because GitHub takes no more than 2,500
      *  (measured, its documentation names no limit). A maintainer's settings then
      *  count however many comments follow them. */
@@ -676,15 +669,11 @@ export const createGithubClient = (
         }
       }
 
-      if (!pageInfo.hasPreviousPage) return { comments: userComments, isComplete: true }
+      if (!pageInfo.hasPreviousPage) return userComments
       cursor = pageInfo.startCursor
     }
 
-    logger.warn("pull request comments page cap reached", {
-      prNumber,
-      userCommentCount: userComments.length,
-    })
-    return { comments: userComments, isComplete: false }
+    throw new Error("more pull request comments than the page limit covers")
   }
 
   const upsertSummaryComment = async ({

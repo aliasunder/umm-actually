@@ -6,7 +6,7 @@ import {
   type ActionConfig,
   type RawInputs,
 } from "./config.js"
-import type { GithubClient, UserComment, UserCommentListing } from "./github/client.js"
+import type { GithubClient, UserComment } from "./github/client.js"
 import type { ResolvedEvent } from "./github/event.js"
 import { describeError, type Logger } from "./logger.js"
 import { renderCodeSpan } from "./review/markdown.js"
@@ -23,8 +23,7 @@ export type PullRequestSettings = {
   | { status: "none" }
   | { status: "applied"; settings: PullRequestSetting[]; commentUrl: string }
   | { status: "invalid"; problems: string[]; commentUrl: string }
-  /** A read failed, or comments were left unread and the others have no settings
-   *  in force. So nobody knows whether the PR has settings that count. */
+  /** The comments could not be read, so nobody knows whether the PR has settings. */
   | { status: "unreadable" }
 )
 
@@ -308,7 +307,7 @@ const fetchUserCommentsSafely = async (
     fetchUserComments,
   }: { prNumber: number; fetchUserComments: GithubClient["fetchUserComments"] },
   logger: Logger,
-): Promise<UserCommentListing | null> => {
+): Promise<UserComment[] | null> => {
   try {
     return await fetchUserComments({ prNumber })
   } catch (fetchError) {
@@ -350,19 +349,17 @@ export const resolvePullRequestSettings = async (
     }
   }
 
-  const userCommentListing = await fetchUserCommentsSafely(
+  const userComments = await fetchUserCommentsSafely(
     { prNumber, fetchUserComments: githubClient.fetchUserComments },
     logger,
   )
 
-  if (!userCommentListing) {
+  if (!userComments) {
     return {
       config: workflowConfig,
       pullRequestSettings: { status: "unreadable", unusedCommentUrl: null },
     }
   }
-
-  const { comments: userComments, isComplete: allCommentsRead } = userCommentListing
 
   const { settingsCommentInForce, unusedCommentUrl } = await findSettingsInForce(
     { userComments, canWriteToRepository: githubClient.canWriteToRepository },
@@ -370,8 +367,7 @@ export const resolvePullRequestSettings = async (
   )
 
   if (!settingsCommentInForce) {
-    const status = allCommentsRead ? "none" : "unreadable"
-    return { config: workflowConfig, pullRequestSettings: { status, unusedCommentUrl } }
+    return { config: workflowConfig, pullRequestSettings: { status: "none", unusedCommentUrl } }
   }
 
   const { url: commentUrl, authorLogin } = settingsCommentInForce.comment
@@ -412,7 +408,7 @@ const renderStatusNote = (pullRequestSettings: PullRequestSettings): string | nu
       return `This PR's own settings, from [this comment](${commentUrl}): ${renderCodeSpan(formatSettings(settings))}.`
     }
     case "unreadable":
-      return "Not all of this PR's comments could be read, so only the workflow's settings were used."
+      return "This PR's comments could not be read, so only the workflow's settings were used."
   }
 }
 
