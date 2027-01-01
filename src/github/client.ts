@@ -647,8 +647,9 @@ export const createGithubClient = (
   }: {
     prNumber: number
   }): Promise<UserCommentListing> => {
-    /** Reaches every comment of a PR, because GitHub takes no more than 2,500.
-     *  A maintainer's settings then count however many comments follow them. */
+    /** Reaches every comment of a PR, because GitHub takes no more than 2,500
+     *  (measured, its documentation names no limit). A maintainer's settings then
+     *  count however many comments follow them. */
     const MAX_CONVERSATION_PAGES = 25
 
     // Each page adds its comments here and names the cursor of the next older one

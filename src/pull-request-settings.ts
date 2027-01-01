@@ -255,25 +255,27 @@ const findSettingsInForce = async (
   settingsCommentInForce: SettingsComment | null
   unusedCommentUrl: string | null
 }> => {
-  const settingsComments = userComments.flatMap((comment): SettingsComment[] => {
-    const settingsWords = readSettingsWords(comment.body)
-    return settingsWords ? [{ comment, settingsWords }] : []
-  })
-
-  const newestSettingsUrl = settingsComments[0]?.comment.url ?? null
+  const newestSettingsUrl =
+    userComments.find((comment) => readSettingsWords(comment.body))?.url ?? null
 
   // Filled as the search goes back, so an author of several comments costs one
   // lookup
   const canWriteByLogin = new Map<string, boolean>()
 
-  for (const settingsComment of settingsComments) {
-    const { authorLogin, url } = settingsComment.comment
+  // Each comment's words are dropped before the next one is read, because those of
+  // many long comments would fill the memory
+  for (const comment of userComments) {
+    const settingsWords = readSettingsWords(comment.body)
+
+    if (!settingsWords) continue
+
+    const { authorLogin, url } = comment
     const canWrite = canWriteByLogin.get(authorLogin) ?? (await canWriteToRepository(authorLogin))
     canWriteByLogin.set(authorLogin, canWrite)
 
     if (canWrite) {
       return {
-        settingsCommentInForce: settingsComment,
+        settingsCommentInForce: { comment, settingsWords },
         unusedCommentUrl: url === newestSettingsUrl ? null : newestSettingsUrl,
       }
     }
