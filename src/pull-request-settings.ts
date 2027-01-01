@@ -191,7 +191,7 @@ const mergeSettings = (
   return settings.reduce((mergedInputs, { name, value }) => {
     const configKey = settableConfigKeys.get(name)
 
-    // checkSettings refuses an unknown name first, so this never throws
+    // validateSettings refuses an unknown name first, so this never throws
     if (!configKey) throw new Error(`no config key for the setting ${name}`)
 
     const mergedValue =
@@ -205,16 +205,16 @@ const mergeSettings = (
   }, workflowInputs)
 }
 
-type CheckedSettings =
+type SettingsValidation =
   | { status: "valid"; settings: PullRequestSetting[]; config: ActionConfig }
   | { status: "invalid"; problems: string[] }
 
 /** resolvePullRequestSettings has already passed the workflow's inputs through
  *  parseConfig, so every problem found after merging belongs to the comment. */
-const checkSettings = (
+const validateSettings = (
   settingsWords: ReadonlyArray<string>,
   workflowInputs: RawInputs,
-): CheckedSettings => {
+): SettingsValidation => {
   const wordProblems = settingsWords.flatMap((word) => findSettingProblem(word) ?? [])
   const settings = settingsWords.flatMap((word) => parseSetting(word) ?? [])
   const problems = [
@@ -371,10 +371,10 @@ export const resolvePullRequestSettings = async (
   }
 
   const { url: commentUrl, authorLogin } = settingsCommentInForce.comment
-  const checkedSettings = checkSettings(settingsCommentInForce.settingsWords, workflowInputs)
+  const settingsValidation = validateSettings(settingsCommentInForce.settingsWords, workflowInputs)
 
-  if (checkedSettings.status === "invalid") {
-    const { problems } = checkedSettings
+  if (settingsValidation.status === "invalid") {
+    const { problems } = settingsValidation
     logger.warn("settings from a pull request comment refused", {
       commentUrl,
       authorLogin,
@@ -386,7 +386,7 @@ export const resolvePullRequestSettings = async (
     }
   }
 
-  const { settings, config } = checkedSettings
+  const { settings, config } = settingsValidation
   logger.info("settings from a pull request comment applied", {
     commentUrl,
     authorLogin,

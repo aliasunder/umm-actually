@@ -482,6 +482,12 @@ describe("resolvePullRequestSettings", () => {
       expect(fetchCalls).toEqual([{ prNumber: 42 }])
     })
 
+    it("finds no settings on a pull request without comments", async () => {
+      const { pullRequestSettings } = await resolveWithComments({ comments: [] })
+
+      expect(pullRequestSettings).toEqual(none)
+    })
+
     it("reads nothing when the event is not about a pull request", async () => {
       const { fetchCalls, pullRequestSettings } = await resolveWithComments({
         comments: [makeComment(1, "@umm review phases=parallel")],
