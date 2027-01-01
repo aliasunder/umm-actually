@@ -108,14 +108,17 @@ const setsInputByName = (word: string): boolean => {
   return allInputNames.has(setting.name)
 }
 
-/** Also true for the wrong forms `name: value` and `name = value`. The comment is
- *  then refused with a reason. As plain text it would be ignored without one. */
+/** The wrong forms `name: value`, `name : value`, `name = value` and
+ *  `"name=value"`. */
+const WRONG_SETTING_PATTERN = /^["'“”‘’]?(?<name>\w+) ?[:=]/
+
+/** Also true for an input's name in a wrong form. The comment is then refused with
+ *  a reason. As plain text it would be ignored without one. */
 const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<string>): boolean => {
   if (parseSetting(firstWord)) return true
 
-  const [name = ""] = firstWord.split(":", 1)
-  const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
-  return isFollowedByValue && allInputNames.has(name.toLowerCase())
+  const { name = "" } = WRONG_SETTING_PATTERN.exec(`${firstWord} ${secondWord}`)?.groups ?? {}
+  return allInputNames.has(name.toLowerCase())
 }
 
 /** The words of a comment that carries settings, or null for any other comment.
@@ -136,8 +139,9 @@ const readSettingsWords = (commentBody: string): string[] | null => {
   return carriesSettings ? words : null
 }
 
-/** A straight or a curly quotation mark around a value or an entry of a list. Phone
- *  keyboards insert the curly ones. An apostrophe inside a path is no quote. */
+/** A straight or a curly quotation mark at the start or the end of a value or of a
+ *  list entry. Phone keyboards insert the curly ones. An apostrophe inside a path
+ *  is no quote. */
 const QUOTED_ENTRY = /(?:^|,)["'“”‘’]|["'“”‘’](?:,|$)/
 
 /** What is wrong with one word of a settings line, or null. The message repeats

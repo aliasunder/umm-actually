@@ -276,6 +276,16 @@ describe("resolvePullRequestSettings", () => {
         problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
+        label: "a setting with a space before its colon",
+        body: "@umm review context_budget_tokens : 600000",
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
+        label: "a whole setting in quotes",
+        body: '@umm review "context_budget_tokens=600000"',
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
         label: "a setting with spaces around its equals sign",
         body: "@umm review context_budget_tokens = 600000",
         problems: ["write every setting as name=value, and notes on the lines below"],
@@ -298,6 +308,16 @@ describe("resolvePullRequestSettings", () => {
       {
         label: "a value in the quotes a phone inserts",
         body: "@umm review model=“openai/gpt-5”",
+        problems: ["model: write the value without quotes"],
+      },
+      {
+        label: "a single quote before a value",
+        body: "@umm review model='openai/gpt-5",
+        problems: ["model: write the value without quotes"],
+      },
+      {
+        label: "a curly single quote after a value",
+        body: "@umm review model=openai/gpt-5’",
         problems: ["model: write the value without quotes"],
       },
       {
