@@ -24,7 +24,7 @@ umm-actually posted this finding on a PR in its own repository, and it was fixed
 - **Drops non-findings before they post** — findings that conclude "no bug here" (an `N/A — …` title, a "no action needed" suggestion, a "…is correct" title) are filtered deterministically
 - Model-agnostic via OpenRouter — pick your model, see your per-call costs; every finding comment carries an `umm-actually · <model>` byline naming the model that produced that finding
 - Findings outside the diff on files the model was given (e.g. callers of changed code), findings in a changed file whose diff path can't take an inline comment, and every in-diff finding when GitHub rejects the inline review are posted as standalone comments on the PR
-- PRs with oversized diffs are skipped gracefully with a body-only review stating the reason
+- PRs with oversized diffs are skipped gracefully with a body-only review stating the reason and the comment that raises the limit for that PR (see [Settings for one PR](#settings-for-one-pr))
 - Reports as its **own branded check run** in the PR checks list — the App's avatar, the outcome as the check title (findings count, clean pass, or skip reason), and a details page carrying the summary and per-run cost
 - Surfaces the review context in the workflow job summary — files seen, how much of the conventions file reached the model, which `priority_docs` were included, the token budget breakdown, and how many findings each filter step dropped
 
@@ -163,6 +163,25 @@ An empty value, such as an unset repo variable, selects the input's default, so 
 | `cost_summary`               | `true`                      | Write a per-run cost report (model, outcome, duration in seconds, prompt tokens, cached prompt tokens, completion tokens, USD) to the workflow job summary and the check run's details page                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `pr_number`                  | `""`                        | PR number override — required only when the triggering event does not identify a PR directly. Empty = taken from the event                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
+### Settings for one PR
+
+To review one PR with other settings, such as a bigger budget for a large diff, comment on it:
+
+```text
+@umm review context_budget_tokens=600000
+```
+
+With the workflow under [Usage](#usage), the comment starts a review with these settings. Every later review of the PR uses them too, and other PRs keep the workflow's settings.
+
+- **What you can set:** every input in the table above except `github_token`, `openrouter_api_key` and `pr_number`. Write each one as `name=value` without quotes on the comment's first line, for example `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. Notes go on the lines below.
+- **Whose comments count:** people who can write to the repository. Settings from anyone else are not used, also on their own PR, and the review says so.
+- **How they combine with the workflow's:** a setting replaces the workflow's value. Only `diff_exclude_paths` adds to it, unless it starts with `none`. An empty value, such as `max_findings=`, means what an empty input means.
+- **Changing them:** post a new comment. Only the newest comment with settings counts, so repeat the ones you want to keep. A plain `@umm review` keeps them all, and an edited comment counts from the next review.
+- **Ending them:** delete every comment on the PR that has settings.
+- **A wrong setting:** the PR's reviews are skipped, with the reason, until you post a corrected comment or delete the wrong one.
+- **A bigger budget:** it has to fit the context window of your model, and a larger prompt costs more.
+- **What a review used:** its status comment names the settings and links the comment they came from.
+
 ## Outputs
 
 | Output           | Description                                                                                                                                                                                                                                                                                                      |
@@ -174,7 +193,7 @@ An empty value, such as an unset repo variable, selects the input's default, so 
 
 ## How it works
 
-1. Resolves the PR from the triggering event (supports `pull_request`, `pull_request_target`, and `issue_comment` events); once the PR context is known, opens a check run under the token's identity (best-effort — skipped when the token lacks `checks: write`)
+1. Resolves the PR from the triggering event (supports `pull_request`, `pull_request_target`, and `issue_comment` events) and reads its comments for [settings of its own](#settings-for-one-pr); once the PR context is known, opens a check run under the token's identity (best-effort — skipped when the token lacks `checks: write`)
 2. Fetches the unified diff via the GitHub API — PRs that exceed the API's diff size limit are skipped
 3. Reads the conventions file, priority docs within their reserved budget, and changed files; then traces imports and scans docs (`.md`, `.json`) with the remaining budget
 4. Builds a structured prompt that wraps PR content in tags with a random suffix, so PR text can't forge a closing tag to place text outside its tag; on re-runs, the newest 100 of the bot's earlier findings are included, with the replies to them (see [Replying to findings](#replying-to-findings)). Sends one request per review phase to OpenRouter (see the `phases` input for dispatch modes)
@@ -270,6 +289,7 @@ These stay the same until v2:
 
 - **Inputs:** names, accepted values, and what an empty one does, except the defaults below
 - **Outputs:** names, and when each is empty
+- **Settings for one PR:** how the comment is written, and whose comments count
 - **Setup:** the trigger events and the token's permissions
 - **The check run:** its name, `umm-actually`, and what passes or fails it
 - **The review type:** comments only, never an approval or change request

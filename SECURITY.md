@@ -82,6 +82,12 @@ account can do it as well. Every `<` in an earlier finding or a reply is
 escaped, so PR text quoted there can't pass for a reply. Resolving a thread,
 which a PR's author can do, settles no more than leaving it unanswered.
 
+A comment on a PR can change the settings of that PR's reviews, the budget and
+the model included. It can therefore raise what a review costs and choose who
+receives the code. Only comments from people who can write to the repository
+count, and here too the action checks the account, not who wrote the comment.
+Such a person can already change every input by editing the workflow on a branch.
+
 ## Reporting a vulnerability
 
 Please report security issues through

@@ -26,7 +26,7 @@ fixtures/ # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
   replay/ # replays past PRs through the engine without posting, compares findings to judged claims (its README.md), excluded from action image
 src/
-  main.ts # entrypoint: collects/validates inputs, wires clients into orchestrate, sets outputs, closes check run on cancellation signals, exits explicitly
+  main.ts # entrypoint: collects/validates inputs, resolves the event and the PR's own settings, wires clients into orchestrate, sets outputs, closes check run on cancellation signals, exits explicitly
   config.ts # input/output names, action inputs → validated ActionConfig
   logger.ts # structured JSON logger — levels, child contexts, lazy props
   github/ # GitHub I/O: event payload → PrContext, octokit wrappers (diff fetch, review posting)
@@ -34,13 +34,14 @@ src/
   diff/ # pure transforms over parse-diff output: git-quoted path decoding, annotation, commentable lines, diff-level exclusion (patterns, gitattributes linguist rules, wildcard cap)
   context/ # workspace I/O: conventions file, root .gitattributes, changed files, import-trace scan, doc-mention scan, priority docs
   review/ # pure review logic (model-call function from caller): finding schema, phases + stage dispatch, prompt, non-finding and unknown-file filters, cross-phase merge, path normalization, selection, comment mapping, markdown code spans, title similarity, context notes, summary
+  pull-request-settings.ts # settings a comment gives one PR: how it is written, whose comment counts, merge over the workflow's inputs, what the review says about them
   orchestrate.ts # pipeline. createPromptedGenerateFindings builds the per-phase model call the stage dispatcher runs
 ```
 
 ## Module layering
 
 Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
-`context/`) → composition (`orchestrate.ts`) → entry points (`main.ts` for the
+`context/`) → composition (`pull-request-settings.ts`, `orchestrate.ts`) → entry points (`main.ts` for the
 action, `scripts/replay/replay.ts` for the replay command). Only the entry
 points construct SDK clients and touch real `process.env`, except that
 `logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
