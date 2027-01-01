@@ -83,13 +83,10 @@ escaped, so PR text quoted there can't pass for a reply. Resolving a thread,
 which a PR's author can do, settles no more than leaving it unanswered.
 
 A comment on a PR can change the settings of that PR's reviews, except the two
-credentials and the PR number. It can therefore raise what a review costs, leave
-files or findings out of the review, or name another model and so choose who
-receives the code. Only comments from people who can write to the repository
-count. The action checks the account, not who wrote the comment. In most
-repositories, anyone who can write can already set every input for the reviews
-that a push starts, by editing the workflow on a branch. A rule that protects the
-workflow files does not cover these comments.
+credentials and the PR number. So it can raise what a review costs, leave files
+or findings out, or name another model and with it who receives the code. Only
+comments from people who can write to the repository count. The action checks the
+account, not who wrote the comment.
 
 ## Reporting a vulnerability
 
