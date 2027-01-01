@@ -3,7 +3,7 @@ import type { getOctokit } from "@actions/github"
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { createTestLogger, logsWithMessage } from "../../__tests__/test-logger.js"
 import type { ReviewComment } from "../../review/comment-mapping.js"
-import { createGithubClient, type OctokitLike } from "../client.js"
+import { createGithubClient, type OctokitLike, type UserComment } from "../client.js"
 
 const pullGetResponse: Record<string, unknown> = JSON.parse(
   readFileSync(new URL("../../../fixtures/pull.get.json", import.meta.url), "utf8"),
@@ -1581,6 +1581,13 @@ describe("fetchUserComments", () => {
     ...overrides,
   })
 
+  /** What the client returns for a comment from makeCommentNode. */
+  const makeUserComment = (body: string): UserComment => ({
+    authorLogin: "maintainer",
+    body,
+    url: "https://github.com/aliasunder/fixture/pull/7#issuecomment-1",
+  })
+
   /** One page as GitHub answers it: the page's comments oldest first, with the
    *  cursor of the page before it. */
   const commentsPage = (nodes: CommentNode[], startCursor: string | null = null) => ({
@@ -1630,11 +1637,7 @@ describe("fetchUserComments", () => {
     const listing = await client.fetchUserComments({ prNumber: 7 })
 
     expect(listing).toEqual({
-      comments: ["fourth", "third", "second", "first"].map((body) => ({
-        authorLogin: "maintainer",
-        body,
-        url: "https://github.com/aliasunder/fixture/pull/7#issuecomment-1",
-      })),
+      comments: ["fourth", "third", "second", "first"].map(makeUserComment),
       isComplete: true,
     })
     expect(stub.graphqlCalls.map((call) => call.parameters)).toEqual([
@@ -1658,10 +1661,9 @@ describe("fetchUserComments", () => {
     })
     const { client } = makeClient(stub)
 
-    const { comments, isComplete } = await client.fetchUserComments({ prNumber: 7 })
+    const listing = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(comments.map((comment) => comment.body)).toEqual(["from a person"])
-    expect(isComplete).toBe(true)
+    expect(listing).toEqual({ comments: [makeUserComment("from a person")], isComplete: true })
   })
 
   it("stops after ten pages, says that the listing is incomplete and warns", async () => {
@@ -1672,12 +1674,12 @@ describe("fetchUserComments", () => {
     })
     const { client, logger } = makeClient(stub)
 
-    const { comments, isComplete } = await client.fetchUserComments({ prNumber: 7 })
+    const listing = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(comments.map((comment) => comment.body)).toEqual(
-      Array.from({ length: 10 }, (_, index) => `page ${index + 1}`),
-    )
-    expect(isComplete).toBe(false)
+    expect(listing).toEqual({
+      comments: Array.from({ length: 10 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+      isComplete: false,
+    })
     expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([
       {
         level: "warn",
@@ -1687,17 +1689,23 @@ describe("fetchUserComments", () => {
     ])
   })
 
-  it("logs no cap warning when the tenth page is the last one", async () => {
+  it("returns a complete listing without a warning when the tenth page is the last one", async () => {
     const stub = makeOctokitStub({
       graphqlResponses: Array.from({ length: 10 }, (_, index) => {
-        return commentsPage([makeCommentNode()], index < 9 ? `cursor-${index + 1}` : null)
+        return commentsPage(
+          [makeCommentNode({ body: `page ${index + 1}` })],
+          index < 9 ? `cursor-${index + 1}` : null,
+        )
       }),
     })
     const { client, logger } = makeClient(stub)
 
-    await client.fetchUserComments({ prNumber: 7 })
+    const listing = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(stub.graphqlCalls).toHaveLength(10)
+    expect(listing).toEqual({
+      comments: Array.from({ length: 10 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+      isComplete: true,
+    })
     expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([])
   })
 

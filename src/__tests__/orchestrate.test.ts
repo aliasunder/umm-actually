@@ -983,9 +983,9 @@ See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-fo
     })
 
     it("shows an excluded file's path as code, so that Markdown in it stays text", async () => {
-      const diff = `diff --git a/[name](docs)/yarn.lock b/[name](docs)/yarn.lock
---- a/[name](docs)/yarn.lock
-+++ b/[name](docs)/yarn.lock
+      const diff = `diff --git a/[na\`me](docs)/yarn.lock b/[na\`me](docs)/yarn.lock
+--- a/[na\`me](docs)/yarn.lock
++++ b/[na\`me](docs)/yarn.lock
 @@ -1 +1 @@
 -old
 +new
@@ -1002,7 +1002,7 @@ See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-fo
       expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
         buildSkipBody({
           reason: "all 1 changed file(s) excluded from review (1 by built-in default list)",
-          detail: "- `[name](docs)/yarn.lock` (+1/-1, built-in default list)",
+          detail: "- ``[na`me](docs)/yarn.lock`` (+1/-1, built-in default list)",
         }),
       ])
     })

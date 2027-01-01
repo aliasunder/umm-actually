@@ -181,6 +181,11 @@ describe("resolvePullRequestSettings", () => {
         settings: [{ name: "exclude_paths", value: "a=b" }],
       },
       {
+        label: "a later list entry that is a path with an equals sign",
+        body: "@umm review exclude_paths=fixtures, data/date=2026",
+        settings: [{ name: "exclude_paths", value: "fixtures,data/date=2026" }],
+      },
+      {
         label: "a Windows line end and a note below",
         body: "@umm review phases=parallel\r\nThe diff is large.",
         settings: [{ name: "phases", value: "parallel" }],
@@ -273,7 +278,7 @@ describe("resolvePullRequestSettings", () => {
         problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
-        label: "a name given twice",
+        label: "a name given twice in different letter case",
         body: "@umm review phases=parallel Phases=combined",
         problems: ["phases: given more than once"],
       },
@@ -500,7 +505,7 @@ describe("resolvePullRequestSettings", () => {
         },
       })
 
-      expect(pullRequestSettings).toEqual({ status: "unreadable" })
+      expect(pullRequestSettings).toEqual({ status: "unreadable", unusedCommentUrl: null })
       expect(config).toEqual(parseConfig(workflowInputs))
       expect(
         logsWithMessage(
@@ -526,8 +531,20 @@ describe("resolvePullRequestSettings", () => {
         workflowInputs,
       })
 
-      expect(pullRequestSettings).toEqual({ status: "unreadable" })
+      expect(pullRequestSettings).toEqual({ status: "unreadable", unusedCommentUrl: null })
       expect(config).toEqual(parseConfig(workflowInputs))
+    })
+
+    it("also names an outsider's settings when comments were left unread", async () => {
+      const { pullRequestSettings } = await resolveWithComments({
+        comments: [makeComment(1, "@umm review phases=parallel", "outsider")],
+        isComplete: false,
+      })
+
+      expect(pullRequestSettings).toEqual({
+        status: "unreadable",
+        unusedCommentUrl: `${COMMENT_URL}1`,
+      })
     })
 
     it("uses settings it found although older comments were left unread", async () => {
@@ -793,8 +810,13 @@ describe("renderPullRequestSettingsNote", () => {
     },
     {
       label: "comments that could not be read",
-      settings: { status: "unreadable" },
+      settings: { status: "unreadable", unusedCommentUrl: null },
       note: "Not all of this PR's comments could be read, so only the workflow's settings were used.",
+    },
+    {
+      label: "comments left unread beside one that does not count",
+      settings: { status: "unreadable", unusedCommentUrl: "https://example.com/2" },
+      note: `Not all of this PR's comments could be read, so only the workflow's settings were used. ${unusedSentence}`,
     },
   ])("renders $label", ({ settings, note }) => {
     expect(renderPullRequestSettingsNote(settings)).toBe(note)

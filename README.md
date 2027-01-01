@@ -24,7 +24,7 @@ umm-actually posted this finding on a PR in its own repository, and it was fixed
 - **Drops non-findings before they post** — findings that conclude "no bug here" (an `N/A — …` title, a "no action needed" suggestion, a "…is correct" title) are filtered deterministically
 - Model-agnostic via OpenRouter — pick your model, see your per-call costs; every finding comment carries an `umm-actually · <model>` byline naming the model that produced that finding
 - Findings outside the diff on files the model was given (e.g. callers of changed code), findings in a changed file whose diff path can't take an inline comment, and every in-diff finding when GitHub rejects the inline review are posted as standalone comments on the PR
-- PRs with oversized diffs are skipped gracefully with a body-only review stating the reason. For a diff over the token budget, that review also gives the comment that raises the budget for the PR (see [Settings for one PR](#settings-for-one-pr))
+- PRs with oversized diffs are skipped gracefully with a body-only review stating the reason. For a diff over half the token budget, that review also gives the comment that raises the budget for the PR (see [Settings for one PR](#settings-for-one-pr))
 - Reports as its **own branded check run** in the PR checks list — the App's avatar, the outcome as the check title (findings count, clean pass, or skip reason), and a details page carrying the summary and per-run cost
 - Surfaces the review context in the workflow job summary — files seen, how much of the conventions file reached the model, which `priority_docs` were included, the token budget breakdown, and how many findings each filter step dropped
 
@@ -176,8 +176,8 @@ The PR's reviews use these settings from then on, and other PRs keep the workflo
 - **A diff over half the budget:** the skipped review gives the comment to post, with a budget that is big enough. The budget has to fit your model's context window, listed on [OpenRouter](https://openrouter.ai/models), and a larger prompt costs more.
 - **What you can set:** every [input](#inputs) except `github_token`, `openrouter_api_key` and `pr_number`.
 - **How to write them:** put only settings on the first line, as `name=value` without quotes. Put a space between two settings and commas inside a list: `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. Notes go on the lines below.
-- **Whose comments count:** people who can write to the repository. Anyone else's settings are not used, even on their own PR, and the review says so.
-- **How they combine with the workflow's:** a setting replaces the workflow's value, and an empty one, such as `max_findings=`, works as an empty [input](#inputs) does. Only `diff_exclude_paths` adds to the workflow's list. A leading `none` drops that list and the built-in one.
+- **Whose comments count:** people who can write to the repository. Anyone else's settings are not used, even on their own PR, and the review says so. Settings from an App, such as a coding agent's bot, are ignored without a note.
+- **How they combine with the workflow's:** a setting replaces the workflow's value, and an empty one, such as `max_findings=`, works as an empty [input](#inputs) does. Only `diff_exclude_paths` adds to the workflow's list, so an empty one leaves that list as it is. A leading `none` drops that list and the built-in one.
 - **Changing them:** post a new comment with every setting you want to keep, because only the newest one counts. A plain `@umm review` changes nothing. An edit starts no review and counts from the next.
 - **Ending them:** delete every comment with settings. Deleting only the newest brings back the one before.
 - **A wrong setting:** the PR's reviews are skipped, with the reason, until you post a corrected comment or delete the wrong one.

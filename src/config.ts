@@ -295,8 +295,8 @@ export const ACTION_OUTPUT_NAMES = {
 /**
  * Raw action inputs: strings from @actions/core getInput, except booleans.
  * - A workflow's boolean arrives pre-parsed from getBooleanInput, or undefined
- *   when the input was empty. getBooleanInput enforces the YAML 1.2 core-schema
- *   list (true|True|TRUE and the false equivalents) and throws on anything else.
+ *   when the input was empty. collectRawInputs in main.ts says which values it
+ *   accepts.
  * - A boolean that a comment on the PR sets is text.
  * - main.ts collects the inputs, so this module stays pure and testable with
  *   plain objects. validateInputs does the remaining validation and coercion.

@@ -14,27 +14,19 @@ import { renderCodeSpan } from "./review/markdown.js"
 /** One setting as the comment writes it, under the name of a workflow input. */
 export type PullRequestSetting = { name: string; value: string }
 
-/** What the comments on a PR say about its review settings.
- *  - `unusedCommentUrl` names the newest comment with settings when it does not
- *    count, because its author could not be confirmed as someone who can write to
- *    the repository. */
-export type PullRequestSettings =
-  | { status: "none"; unusedCommentUrl: string | null }
-  | {
-      status: "applied"
-      settings: PullRequestSetting[]
-      commentUrl: string
-      unusedCommentUrl: string | null
-    }
-  | {
-      status: "invalid"
-      problems: string[]
-      commentUrl: string
-      unusedCommentUrl: string | null
-    }
-  /** Comments were left unread and the others have no settings in force, so nobody
-   *  knows whether an unread one has. */
+/** What the comments on a PR say about its review settings. */
+export type PullRequestSettings = {
+  /** The newest comment with settings when it does not count, because its author
+   *  could not be confirmed as someone who can write to the repository. */
+  unusedCommentUrl: string | null
+} & (
+  | { status: "none" }
+  | { status: "applied"; settings: PullRequestSetting[]; commentUrl: string }
+  | { status: "invalid"; problems: string[]; commentUrl: string }
+  /** A read failed, or comments were left unread and the others have no settings
+   *  in force. So nobody knows whether the PR has settings. */
   | { status: "unreadable" }
+)
 
 const REVIEW_COMMAND = "@umm review"
 
@@ -43,11 +35,12 @@ export const SETTINGS_HELP_LINE =
   "See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-for-one-pr)."
 
 /** The review command at the start of a comment. The workflow, not this action,
- *  starts a review on it. Its `startsWith` ignores letter case, so this pattern
- *  does too. */
+ *  starts a review on it. GitHub's `startsWith` in the workflow's condition
+ *  ignores letter case, so this pattern does too. */
 const REVIEW_COMMAND_PATTERN = new RegExp(String.raw`^${REVIEW_COMMAND}(?=\s|$)`, "i")
 
-/** The two keys are secrets, and the PR number says which PR the comment is on. */
+/** The GitHub token and the OpenRouter key are secrets, and the PR number says
+ *  which PR the comment is on. */
 const INPUTS_A_COMMENT_CANNOT_SET: ReadonlySet<keyof ActionConfig> = new Set([
   "githubToken",
   "openrouterApiKey",
@@ -76,6 +69,8 @@ const readCommandWords = (commentBody: string): string[] | null => {
 
   if (!REVIEW_COMMAND_PATTERN.test(firstLine)) return null
 
+  // Repeated spaces become one first. A single pattern with `\s*` on both sides of
+  // the comma takes quadratic time on a long run of spaces
   const singleSpacedText = firstLine
     .replace(REVIEW_COMMAND_PATTERN, "")
     .replaceAll("`", "")
@@ -86,19 +81,20 @@ const readCommandWords = (commentBody: string): string[] | null => {
 }
 
 /** The settings as a comment holds them, so a reader can paste them into one. */
-const writeSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
+const formatSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
   return settings.map(({ name, value }) => `${name}=${value}`).join(" ")
 }
 
 /** A setting as `name=value`.
- *  - The name holds letters, digits, `_` and `-`. So a mistyped name still counts
- *    as one, and a link with an equals sign does not.
+ *  - The name is any run of letters, digits, `_` and `-`, whether or not an input
+ *    has it. So a word with a mistyped name still counts as a setting, and a link
+ *    with an equals sign does not.
  *  - The value may be empty. */
 const SETTING_PATTERN = /^(?<name>[\w-]+)=(?<value>.*)$/
 
-/** The name in lowercase, as the inputs are written, because a phone keyboard may
- *  capitalize it. */
-const splitSetting = (word: string): PullRequestSetting | null => {
+/** Returns the name in lowercase, as the inputs are written, because a phone
+ *  keyboard may capitalize it. Returns null for a word that is not a setting. */
+const parseSetting = (word: string): PullRequestSetting | null => {
   const { name, value } = SETTING_PATTERN.exec(word)?.groups ?? {}
 
   if (!name || value === undefined) return null
@@ -106,7 +102,7 @@ const splitSetting = (word: string): PullRequestSetting | null => {
 }
 
 const setsInputByName = (word: string): boolean => {
-  const setting = splitSetting(word)
+  const setting = parseSetting(word)
 
   if (!setting) return false
   return allInputNames.has(setting.name)
@@ -115,7 +111,7 @@ const setsInputByName = (word: string): boolean => {
 /** Also true for the wrong forms `name: value` and `name = value`. The comment is
  *  then refused with a reason. As plain text it would be ignored without one. */
 const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<string>): boolean => {
-  if (splitSetting(firstWord)) return true
+  if (parseSetting(firstWord)) return true
 
   const [name = ""] = firstWord.split(":", 1)
   const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
@@ -123,9 +119,9 @@ const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<stri
 }
 
 /** The words of a comment that carries settings, or null for any other comment.
- *  Prose can follow the command, also prose with an equals sign. So a line
- *  carries settings only when it begins with one or sets an input by its name.
- *  Every word on such a line then has to be a setting. */
+ *  - A line carries settings when it begins with a setting or sets an input by its
+ *    name. Any other line is prose, even with an equals sign in it.
+ *  - On a line with settings, findSettingProblem refuses every other word. */
 const readSettingsWords = (commentBody: string): string[] | null => {
   const words = readCommandWords(commentBody)
 
@@ -135,7 +131,8 @@ const readSettingsWords = (commentBody: string): string[] | null => {
   // a longer word, as in `please, phases=parallel`
   const entries = words.flatMap((word) => word.split(","))
 
-  return beginsWithSetting(words) || entries.some(setsInputByName) ? words : null
+  const carriesSettings = beginsWithSetting(words) || entries.some(setsInputByName)
+  return carriesSettings ? words : null
 }
 
 /** A straight or a curly quotation mark. Phone keyboards insert the curly ones. */
@@ -145,7 +142,7 @@ const QUOTATION_MARK = /["'“”‘’]/
  *  no value and no word that is not a setting, because someone may have pasted a
  *  key. */
 const findSettingProblem = (word: string): string | null => {
-  const setting = splitSetting(word)
+  const setting = parseSetting(word)
 
   if (!setting) return "write every setting as name=value, and notes on the lines below"
 
@@ -157,7 +154,7 @@ const findSettingProblem = (word: string): string | null => {
   // value, and inputs that take any text would accept it
   const [, ...laterEntries] = setting.value.split(",")
 
-  if (laterEntries.some((entry) => splitSetting(entry) !== null)) {
+  if (laterEntries.some((entry) => Boolean(parseSetting(entry)))) {
     return `${setting.name}: put a space, not a comma, before the next setting`
   }
 
@@ -173,7 +170,13 @@ const findRepeatedNames = (settings: ReadonlyArray<PullRequestSetting>): string[
 /** `diff_exclude_paths` adds to the workflow's list, because the usual reason to
  *  set it on one PR is to leave out more. A leading `none` drops the workflow's
  *  list as well as the built-in one. An empty value adds nothing. */
-const mergeDiffExcludePaths = (workflowValue: string, commentValue: string): string => {
+const mergeDiffExcludePaths = ({
+  workflowValue,
+  commentValue,
+}: {
+  workflowValue: string
+  commentValue: string
+}): string => {
   const [firstEntry] = commentValue.split(",", 1)
 
   if (firstEntry === "none" || !workflowValue) return commentValue
@@ -192,7 +195,10 @@ const mergeSettings = (
 
     const mergedValue =
       configKey === "diffExcludePaths"
-        ? mergeDiffExcludePaths(mergedInputs.diffExcludePaths, value)
+        ? mergeDiffExcludePaths({
+            workflowValue: mergedInputs.diffExcludePaths,
+            commentValue: value,
+          })
         : value
     return { ...mergedInputs, [configKey]: mergedValue }
   }, workflowInputs)
@@ -209,7 +215,7 @@ const checkSettings = (
   workflowInputs: RawInputs,
 ): CheckedSettings => {
   const wordProblems = settingsWords.flatMap((word) => findSettingProblem(word) ?? [])
-  const settings = settingsWords.flatMap((word) => splitSetting(word) ?? [])
+  const settings = settingsWords.flatMap((word) => parseSetting(word) ?? [])
   const problems = [
     // Several stray words have the same problem
     ...new Set(wordProblems),
@@ -243,7 +249,10 @@ const findSettingsInForce = async (
     canWriteToRepository: GithubClient["canWriteToRepository"]
   },
   logger: Logger,
-): Promise<{ inForce: SettingsComment | null; unusedCommentUrl: string | null }> => {
+): Promise<{
+  settingsCommentInForce: SettingsComment | null
+  unusedCommentUrl: string | null
+}> => {
   const settingsComments = userComments.flatMap((comment): SettingsComment[] => {
     const settingsWords = readSettingsWords(comment.body)
     return settingsWords ? [{ comment, settingsWords }] : []
@@ -262,7 +271,7 @@ const findSettingsInForce = async (
 
     if (canWrite) {
       return {
-        inForce: settingsComment,
+        settingsCommentInForce: settingsComment,
         unusedCommentUrl: url === newestSettingsUrl ? null : newestSettingsUrl,
       }
     }
@@ -273,7 +282,7 @@ const findSettingsInForce = async (
     })
   }
 
-  return { inForce: null, unusedCommentUrl: newestSettingsUrl }
+  return { settingsCommentInForce: null, unusedCommentUrl: newestSettingsUrl }
 }
 
 const findPrNumber = (resolvedEvent: ResolvedEvent): number | null => {
@@ -308,10 +317,11 @@ const fetchUserCommentsSafely = async (
 }
 
 /** The configuration for this PR's review: the workflow's inputs, with the
- *  settings of a comment on the PR put over them. Without such a comment it is the
- *  workflow's alone. Wrong settings return the workflow's too, but
- *  runReviewPipeline then skips the review. Throws for a wrong workflow input, as
- *  parseConfig does. */
+ *  settings of a comment on the PR put over them.
+ *  - Without settings in force, the configuration is the workflow's alone.
+ *  - With wrong settings it is the workflow's too, but runReviewPipeline then skips
+ *    the review.
+ *  - A wrong workflow input throws, as in parseConfig. */
 export const resolvePullRequestSettings = async (
   {
     workflowInputs,
@@ -325,7 +335,7 @@ export const resolvePullRequestSettings = async (
   logger: Logger,
 ): Promise<{ config: ActionConfig; pullRequestSettings: PullRequestSettings }> => {
   // main.ts parses these inputs too, but keeps only the values a comment cannot
-  // set, so that no client there can be built from the workflow's configuration
+  // set, so that nothing there can use a workflow value that a comment replaced
   const workflowConfig = parseConfig(workflowInputs)
   const prNumber = findPrNumber(resolvedEvent)
 
@@ -342,30 +352,28 @@ export const resolvePullRequestSettings = async (
   )
 
   if (!userCommentListing) {
-    return { config: workflowConfig, pullRequestSettings: { status: "unreadable" } }
+    return {
+      config: workflowConfig,
+      pullRequestSettings: { status: "unreadable", unusedCommentUrl: null },
+    }
   }
+  const { comments: userComments, isComplete: allCommentsRead } = userCommentListing
 
-  const { inForce, unusedCommentUrl } = await findSettingsInForce(
-    {
-      userComments: userCommentListing.comments,
-      canWriteToRepository: githubClient.canWriteToRepository,
-    },
+  const { settingsCommentInForce, unusedCommentUrl } = await findSettingsInForce(
+    { userComments, canWriteToRepository: githubClient.canWriteToRepository },
     logger,
   )
 
-  if (!inForce && !userCommentListing.isComplete) {
-    return { config: workflowConfig, pullRequestSettings: { status: "unreadable" } }
+  if (!settingsCommentInForce) {
+    const status = allCommentsRead ? "none" : "unreadable"
+    return { config: workflowConfig, pullRequestSettings: { status, unusedCommentUrl } }
   }
 
-  if (!inForce) {
-    return { config: workflowConfig, pullRequestSettings: { status: "none", unusedCommentUrl } }
-  }
+  const { url: commentUrl, authorLogin } = settingsCommentInForce.comment
+  const checkedSettings = checkSettings(settingsCommentInForce.settingsWords, workflowInputs)
 
-  const { url: commentUrl, authorLogin } = inForce.comment
-  const checked = checkSettings(inForce.settingsWords, workflowInputs)
-
-  if (checked.status === "invalid") {
-    const { problems } = checked
+  if (checkedSettings.status === "invalid") {
+    const { problems } = checkedSettings
     logger.warn("settings from a pull request comment refused", {
       commentUrl,
       authorLogin,
@@ -377,11 +385,11 @@ export const resolvePullRequestSettings = async (
     }
   }
 
-  const { settings, config } = checked
+  const { settings, config } = checkedSettings
   logger.info("settings from a pull request comment applied", {
     commentUrl,
     authorLogin,
-    settings: writeSettings(settings),
+    settings: formatSettings(settings),
   })
   return {
     config,
@@ -389,9 +397,18 @@ export const resolvePullRequestSettings = async (
   }
 }
 
-const renderUnusedCommentNote = (unusedCommentUrl: string | null): string | null => {
-  if (!unusedCommentUrl) return null
-  return `The settings in [this comment](${unusedCommentUrl}) were not used, because its author could not be confirmed as someone who can write to this repository.`
+const renderStatusNote = (pullRequestSettings: PullRequestSettings): string | null => {
+  switch (pullRequestSettings.status) {
+    case "none":
+    case "invalid":
+      return null
+    case "applied": {
+      const { settings, commentUrl } = pullRequestSettings
+      return `This PR's own settings, from [this comment](${commentUrl}): ${renderCodeSpan(formatSettings(settings))}.`
+    }
+    case "unreadable":
+      return "Not all of this PR's comments could be read, so only the workflow's settings were used."
+  }
 }
 
 /** The line a review shows about the PR's own settings, or null when there is
@@ -400,18 +417,12 @@ const renderUnusedCommentNote = (unusedCommentUrl: string | null): string | null
 export const renderPullRequestSettingsNote = (
   pullRequestSettings: PullRequestSettings,
 ): string | null => {
-  switch (pullRequestSettings.status) {
-    case "none":
-    case "invalid":
-      return renderUnusedCommentNote(pullRequestSettings.unusedCommentUrl)
-    case "applied": {
-      const { settings, commentUrl, unusedCommentUrl } = pullRequestSettings
-      const settingsNote = `This PR's own settings, from [this comment](${commentUrl}): ${renderCodeSpan(writeSettings(settings))}.`
-      return [settingsNote, renderUnusedCommentNote(unusedCommentUrl)].filter(Boolean).join(" ")
-    }
-    case "unreadable":
-      return "Not all of this PR's comments could be read, so only the workflow's settings were used."
-  }
+  const { unusedCommentUrl } = pullRequestSettings
+  const unusedCommentNote = unusedCommentUrl
+    ? `The settings in [this comment](${unusedCommentUrl}) were not used, because its author could not be confirmed as someone who can write to this repository.`
+    : null
+  const notes = [renderStatusNote(pullRequestSettings), unusedCommentNote].filter(Boolean)
+  return notes.length > 0 ? notes.join(" ") : null
 }
 
 /** What a review skipped for wrong settings says: the problems, and the two ways
@@ -448,5 +459,5 @@ export const suggestReviewComment = ({
     ...settingsInForce.filter((setting) => setting.name !== newSetting.name),
     newSetting,
   ]
-  return `${REVIEW_COMMAND} ${writeSettings(settings)}`
+  return `${REVIEW_COMMAND} ${formatSettings(settings)}`
 }
