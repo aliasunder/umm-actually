@@ -173,12 +173,12 @@ To review one PR with other settings, such as a bigger budget for a large diff, 
 
 The PR's reviews use these settings from then on, and other PRs keep the workflow's. With the workflow under [Usage](#usage), the comment also starts a review.
 
-- **A diff over half the budget:** the skipped review gives the comment to post. The bigger budget has to fit your model's context window, and a larger prompt costs more.
+- **A diff over half the budget:** the skipped review gives the comment to post. The bigger budget has to fit your model's context window, listed on [OpenRouter](https://openrouter.ai/models), and a larger prompt costs more.
 - **What you can set:** every [input](#inputs) except `github_token`, `openrouter_api_key` and `pr_number`.
 - **How to write them:** only settings on the first line, as `name=value` without quotes, separated by spaces: `@umm review phases=parallel diff_exclude_paths=docs/**, evals`. Notes go on the lines below.
 - **Whose comments count:** people who can write to the repository. Settings from anyone else or from an App are not used.
-- **How they combine with the workflow's:** a setting replaces the workflow's value. Only `diff_exclude_paths` adds to its list, and a leading `none` drops that list and the built-in one.
-- **Changing them:** post a new comment with every setting you want to keep, because only the newest one counts.
+- **How they combine with the workflow's:** a setting replaces the workflow's value, and an empty one, such as `max_findings=`, works as an empty [input](#inputs) does. Only `diff_exclude_paths` adds to its list, and a leading `none` drops that list and the built-in one.
+- **Changing them:** post a new comment with every setting you want to keep, because only the newest one counts. A plain `@umm review` changes nothing. An edit starts no review and counts from the next.
 - **Ending them:** delete every comment with settings.
 - **A wrong setting:** the PR's reviews are skipped, with the reason, until you post a corrected comment or delete the wrong one.
 

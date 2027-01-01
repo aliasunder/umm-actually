@@ -86,7 +86,8 @@ A comment on a PR can change the settings of that PR's reviews, except the two
 credentials and the PR number. So it can raise what a review costs, leave files
 or findings out, or name another model and with it who receives the code. Only
 comments from people who can write to the repository count. The action checks the
-account, not who wrote the comment.
+account, not who wrote the comment. A rule that protects the workflow files does
+not cover these comments.
 
 ## Reporting a vulnerability
 
