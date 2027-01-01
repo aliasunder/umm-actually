@@ -286,6 +286,11 @@ describe("resolvePullRequestSettings", () => {
         problems: ["diff_exclude_paths: put a space, not a comma, before the next setting"],
       },
       {
+        label: "a comma before a mistyped name",
+        body: "@umm review model=openai/gpt-5, pahses=parallel",
+        problems: ["model: put a space, not a comma, before the next setting"],
+      },
+      {
         label: "a comma before a secret input, without its value",
         body: "@umm review model=openai/gpt-5, openrouter_api_key=sk-or-secret",
         problems: ["model: put a space, not a comma, before the next setting"],

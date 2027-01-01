@@ -154,7 +154,7 @@ const findSettingProblem = (word: string): string | null => {
   // value, and inputs that take any text would accept it
   const [, ...laterEntries] = setting.value.split(",")
 
-  if (laterEntries.some(setsInputByName)) {
+  if (laterEntries.some((entry) => splitSetting(entry) !== null)) {
     return `${setting.name}: put a space, not a comma, before the next setting`
   }
 
