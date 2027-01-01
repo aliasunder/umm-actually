@@ -286,14 +286,11 @@ export const describeExclusionSource = (source: DiffExclusionSource): string => 
   return SOURCE_LABELS[source]
 }
 
-/** One line per excluded file with change counts and the source that
- *  excluded it — shared by the prompt trailer and the all-excluded skip
- *  review so both surfaces name the same facts identically. */
-export const renderExcludedFileLines = (excluded: ExcludedDiffFile[]): string[] => {
-  return excluded.map((file) => {
-    const changeCounts = `+${file.additions}/-${file.deletions}`
-    return `- ${file.path} (${changeCounts}, ${describeExclusionSource(file.source)})`
-  })
+/** The change counts of an excluded file and the source that excluded it —
+ *  shared by the prompt trailer and the all-excluded skip review so both
+ *  surfaces name the same facts identically. */
+export const describeExcludedFile = (file: ExcludedDiffFile): string => {
+  return `+${file.additions}/-${file.deletions}, ${describeExclusionSource(file.source)}`
 }
 
 const SOURCE_SUMMARY_ORDER: DiffExclusionSource[] = [
@@ -321,6 +318,6 @@ export const renderExcludedFilesNote = (excluded: ExcludedDiffFile[]): string =>
 
   return [
     `${excluded.length} changed file(s) excluded from review (content not shown):`,
-    ...renderExcludedFileLines(excluded),
+    ...excluded.map((file) => `- ${file.path} (${describeExcludedFile(file)})`),
   ].join("\n")
 }

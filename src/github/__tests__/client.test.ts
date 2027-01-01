@@ -3,7 +3,7 @@ import type { getOctokit } from "@actions/github"
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { createTestLogger, logsWithMessage } from "../../__tests__/test-logger.js"
 import type { ReviewComment } from "../../review/comment-mapping.js"
-import { createGithubClient, type OctokitLike } from "../client.js"
+import { createGithubClient, type OctokitLike, type UserComment } from "../client.js"
 
 const pullGetResponse: Record<string, unknown> = JSON.parse(
   readFileSync(new URL("../../../fixtures/pull.get.json", import.meta.url), "utf8"),
@@ -789,12 +789,13 @@ describe("fetchBotReviewComments", () => {
       expect(
         logsWithMessage(
           logger,
-          "failed to look up a reply author's permission — ignoring their replies",
+          "failed to look up a comment author's permission — treating them as unable to write",
         ),
       ).toEqual([
         {
           level: "warn",
-          message: "failed to look up a reply author's permission — ignoring their replies",
+          message:
+            "failed to look up a comment author's permission — treating them as unable to write",
           data: { login: "unknown", error: "[Error]: HTTP 500" },
         },
       ])
@@ -1563,5 +1564,168 @@ describe("updateCheckRun", () => {
         output: { title: "No findings above threshold", summary: "clean" },
       }),
     ).rejects.toThrow(makeStatusError(403))
+  })
+})
+
+describe("fetchUserComments", () => {
+  type CommentNode = {
+    author: { __typename: string; login: string } | null
+    body: string
+    url: string
+  }
+
+  const makeCommentNode = (overrides: Partial<CommentNode> = {}): CommentNode => ({
+    author: { __typename: "User", login: "maintainer" },
+    body: "@umm review",
+    url: "https://github.com/aliasunder/fixture/pull/7#issuecomment-1",
+    ...overrides,
+  })
+
+  /** What the client returns for a comment from makeCommentNode. */
+  const makeUserComment = (body: string): UserComment => ({
+    authorLogin: "maintainer",
+    body,
+    url: "https://github.com/aliasunder/fixture/pull/7#issuecomment-1",
+  })
+
+  /** One page as GitHub answers it: the page's comments oldest first, with the
+   *  cursor of the page before it. */
+  const commentsPage = (nodes: CommentNode[], startCursor: string | null = null) => ({
+    data: {
+      repository: {
+        pullRequest: {
+          comments: { pageInfo: { hasPreviousPage: startCursor !== null, startCursor }, nodes },
+        },
+      },
+    },
+  })
+
+  it("asks GitHub for the newest comments and every field it reads from one", async () => {
+    // The stub answers whatever the query says, so only this test notices a query
+    // that reads from the oldest comment on or no longer names a field
+    const expectedQuery = [
+      "query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {",
+      "repository(owner: $owner, name: $repo) {",
+      "pullRequest(number: $prNumber) {",
+      "comments(last: 100, before: $cursor) {",
+      "pageInfo { hasPreviousPage startCursor }",
+      "nodes { author { __typename login } body url }",
+      "} } } }",
+    ].join(" ")
+    const stub = makeOctokitStub({ graphqlResponses: [commentsPage([])] })
+    const { client } = makeClient(stub)
+
+    await client.fetchUserComments({ prNumber: 7 })
+
+    expect(stub.graphqlCalls.map(({ query }) => query.replace(/\s+/g, " ").trim())).toEqual([
+      expectedQuery,
+    ])
+  })
+
+  it("returns people's comments newest first across pages, following each page's cursor to the older one", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        commentsPage(
+          [makeCommentNode({ body: "third" }), makeCommentNode({ body: "fourth" })],
+          "cursor-of-third",
+        ),
+        commentsPage([makeCommentNode({ body: "first" }), makeCommentNode({ body: "second" })]),
+      ],
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchUserComments({ prNumber: 7 })
+
+    expect(comments).toEqual(["fourth", "third", "second", "first"].map(makeUserComment))
+    expect(stub.graphqlCalls.map((call) => call.parameters)).toEqual([
+      { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: null },
+      { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: "cursor-of-third" },
+    ])
+  })
+
+  it("leaves out comments by Apps and by deleted accounts", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: [
+        commentsPage([
+          makeCommentNode({
+            author: { __typename: "Bot", login: "dependabot" },
+            body: "from an App",
+          }),
+          makeCommentNode({ author: null, body: "from a deleted account" }),
+          makeCommentNode({ body: "from a person" }),
+        ]),
+      ],
+    })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchUserComments({ prNumber: 7 })
+
+    expect(comments).toEqual([makeUserComment("from a person")])
+  })
+
+  /** Pages with one comment each, and nothing older after the last. */
+  const makeCommentPages = (count: number) => {
+    return Array.from({ length: count }, (_, index) => {
+      return commentsPage(
+        [makeCommentNode({ body: `page ${index + 1}` })],
+        index < count - 1 ? `cursor-${index + 1}` : null,
+      )
+    })
+  }
+
+  it("reads 25 pages, which is every comment GitHub takes on a PR", async () => {
+    const stub = makeOctokitStub({ graphqlResponses: makeCommentPages(25) })
+    const { client } = makeClient(stub)
+
+    const comments = await client.fetchUserComments({ prNumber: 7 })
+
+    expect(comments).toEqual(
+      Array.from({ length: 25 }, (_, index) => makeUserComment(`page ${index + 1}`)),
+    )
+  })
+
+  it("throws after 25 pages when older comments remain", async () => {
+    const stub = makeOctokitStub({ graphqlResponses: makeCommentPages(26) })
+    const { client } = makeClient(stub)
+
+    await expect(client.fetchUserComments({ prNumber: 7 })).rejects.toThrow(
+      new Error("more pull request comments than the page limit covers"),
+    )
+    expect(stub.graphqlCalls).toHaveLength(25)
+  })
+
+  it("throws on an answer it cannot read", async () => {
+    const stub = makeOctokitStub({ graphqlResponses: [{ data: { repository: null } }] })
+    const { client } = makeClient(stub)
+
+    await expect(client.fetchUserComments({ prNumber: 7 })).rejects.toThrow(
+      new Error("unexpected pull request comments response shape"),
+    )
+  })
+})
+
+describe("canWriteToRepository", () => {
+  it.each([
+    { permission: "admin", canWrite: true },
+    { permission: "write", canWrite: true },
+    { permission: "read", canWrite: false },
+    { permission: "none", canWrite: false },
+  ])("answers $canWrite for the $permission permission", async ({ permission, canWrite }) => {
+    const stub = makeOctokitStub({ permissionResponses: { someone: { data: { permission } } } })
+    const { client } = makeClient(stub)
+
+    expect(await client.canWriteToRepository("someone")).toBe(canWrite)
+    expect(stub.permissionCalls).toEqual([
+      { owner: "aliasunder", repo: "fixture", username: "someone" },
+    ])
+  })
+
+  it("answers false when the lookup fails", async () => {
+    const stub = makeOctokitStub({
+      permissionResponses: { someone: { error: makeStatusError(500) } },
+    })
+    const { client } = makeClient(stub)
+
+    expect(await client.canWriteToRepository("someone")).toBe(false)
   })
 })

@@ -73,7 +73,7 @@ const createRecordingGithubClient = (
   return {
     postedComments,
     githubClient: {
-      // The pull_request payload carries everything this would return
+      // The resolved event carries everything this would return
       fetchPullRequest: async () => {
         throw new Error("a replay reads its pull request from the case, never from GitHub")
       },
@@ -89,6 +89,8 @@ const createRecordingGithubClient = (
       },
       fetchBotReviewComments: async () => [],
       fetchBotIssueComments: async () => [],
+      fetchUserComments: async () => [],
+      canWriteToRepository: async () => false,
       upsertSummaryComment: async () => ({ url, created: true }),
       createCheckRun: async () => ({ checkRunId: 1 }),
       updateCheckRun: async () => {},
@@ -212,14 +214,17 @@ export const replayCase = async (
         const result = await orchestrate(
           {
             config,
-            eventName: "pull_request",
-            payload: {
-              pull_request: {
-                number: reviewCase.prNumber,
+            // A replay takes its settings from the configuration file alone
+            pullRequestSettings: { status: "none", unusedCommentUrl: null },
+            resolvedEvent: {
+              kind: "complete",
+              context: {
+                prNumber: reviewCase.prNumber,
                 title: reviewCase.title,
                 body: reviewCase.body,
-                head: { sha: reviewCase.headSha, ref: reviewCase.headRef },
-                base: { ref: reviewCase.baseRef },
+                headSha: reviewCase.headSha,
+                headRef: reviewCase.headRef,
+                baseRef: reviewCase.baseRef,
               },
             },
             githubClient,

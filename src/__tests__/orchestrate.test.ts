@@ -9,7 +9,7 @@ import type {
   ExistingReviewComment,
   GithubClient,
 } from "../github/client.js"
-import type { PrContext } from "../github/event.js"
+import { resolvePullRequestEvent, type PrContext, type ResolvedEvent } from "../github/event.js"
 import type { ContextReader } from "../context/workspace.js"
 import {
   ReviewRequestError,
@@ -60,6 +60,7 @@ import {
   type GenerateFindings,
   type ReviewContext,
 } from "../orchestrate.js"
+import type { PullRequestSettings } from "../pull-request-settings.js"
 import { makeFinding } from "../review/__tests__/make-finding.js"
 import { createTestLogger, logsWithMessage } from "./test-logger.js"
 
@@ -69,6 +70,12 @@ const sampleDiffTokens = estimateTokens(annotateDiff(parseDiff(sampleDiff)))
 
 const pullRequestPayload: Record<string, unknown> = JSON.parse(
   readFileSync(new URL("../../fixtures/pull_request.opened.json", import.meta.url), "utf8"),
+)
+
+/** What main.ts passes for the opened-PR payload. */
+const openedPullRequestEvent = resolvePullRequestEvent(
+  { eventName: "pull_request", payload: pullRequestPayload, prNumberOverride: undefined },
+  createTestLogger(),
 )
 
 const fixtureReviewResponse: ReviewResponse = JSON.parse(
@@ -272,6 +279,7 @@ const expectedStatus = ({
   droppedByCap = [],
   contextNotes = [],
   conventionsNote,
+  pullRequestSettingsNote,
   incompletePhases = [],
 }: {
   isFirstRun: boolean
@@ -281,6 +289,7 @@ const expectedStatus = ({
   droppedByCap?: Finding[]
   contextNotes?: string[]
   conventionsNote?: string
+  pullRequestSettingsNote?: string
   incompletePhases?: string[]
 }) => ({
   prNumber: 7,
@@ -295,6 +304,7 @@ const expectedStatus = ({
     model: "test/model",
     contextNotes,
     ...(conventionsNote && { conventionsNote }),
+    ...(pullRequestSettingsNote && { pullRequestSettingsNote }),
     incompletePhases,
   }),
 })
@@ -303,6 +313,42 @@ const buildSkipBody = ({ reason, detail }: { reason: string; detail?: string }):
   const detailSection = detail ? `\n\n${detail}` : ""
   return `**umm-actually** — review skipped\n\n${reason}${detailSection}\n\n---\n*umm-actually*`
 }
+
+/** What the skip for a too-large diff says about the sample diff. It has six
+ *  files, and the smallest, assets/logo.png, is left out. */
+const sampleDiffBudgetAdvice = (
+  suggestedComment: string,
+  largestFiles = [
+    "- `src/greeter.ts` (157 tokens)",
+    "- `src/new-name.ts` (58 tokens)",
+    "- `src/no-trailing-newline.ts` (42 tokens)",
+    "- `src/removed-file.ts` (34 tokens)",
+    "- `src/added-file.ts` (33 tokens)",
+  ],
+): string => `To review this PR anyway, raise its budget with the comment below. The budget has to fit your model's context window, and the comment counts only when its author can write to this repository.
+
+\`\`\`text
+${suggestedComment}
+\`\`\`
+
+Or leave files out of the review with \`diff_exclude_paths\`. The largest files in the diff:
+
+${largestFiles.join("\n")}
+
+See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-for-one-pr).`
+
+const appliedSettings: PullRequestSettings = {
+  status: "applied",
+  settings: [
+    { name: "context_budget_tokens", value: "500" },
+    { name: "phases", value: "combined" },
+  ],
+  commentUrl: "https://github.com/test/pull/7#issuecomment-1",
+  unusedCommentUrl: null,
+}
+
+const appliedSettingsNote =
+  "_This PR's own settings, from [this comment](https://github.com/test/pull/7#issuecomment-1): `context_budget_tokens=500 phases=combined`._"
 
 const baseConfig: ActionConfig = {
   githubToken: "ghp_test",
@@ -419,8 +465,8 @@ type RecordingStubs = {
 const makeOrchestrateDeps = (
   overrides: {
     config?: Partial<ActionConfig>
-    eventName?: string
-    payload?: unknown
+    resolvedEvent?: ResolvedEvent
+    pullRequestSettings?: PullRequestSettings
     githubClient?: Partial<GithubClient>
     contextReader?: Partial<ContextReader>
     generateFindings?: GenerateFindings
@@ -481,6 +527,13 @@ const makeOrchestrateDeps = (
       fetchBotIssueCommentsCalls.push(params)
       return []
     },
+    // main.ts reads these before it starts the pipeline, which never does
+    fetchUserComments: async () => {
+      throw new Error("stub: the pipeline must not read the PR's settings comments")
+    },
+    canWriteToRepository: async () => {
+      throw new Error("stub: the pipeline must not look up a permission itself")
+    },
     upsertSummaryComment: async (params) => {
       upsertSummaryCommentCalls.push(params)
       return {
@@ -530,8 +583,11 @@ const makeOrchestrateDeps = (
 
   const deps: OrchestrateDeps = {
     config: { ...baseConfig, ...overrides.config },
-    eventName: overrides.eventName ?? "pull_request",
-    payload: overrides.payload ?? pullRequestPayload,
+    resolvedEvent: overrides.resolvedEvent ?? openedPullRequestEvent,
+    pullRequestSettings: overrides.pullRequestSettings ?? {
+      status: "none",
+      unusedCommentUrl: null,
+    },
     githubClient,
     contextReader,
     generateFindings: overrides.generateFindings ?? defaultGenerateFindings,
@@ -560,11 +616,46 @@ const makeOrchestrateDeps = (
 }
 
 describe("orchestrate", () => {
+  it("logs the values in force under the text that log searches look for", async () => {
+    const stubs = makeOrchestrateDeps({
+      config: { contextBudgetTokens: 600_000, phases: "parallel" },
+    })
+    const logger = createTestLogger()
+
+    await orchestrate(stubs.deps, logger)
+
+    expect(logsWithMessage(logger, "review settings from action inputs")).toEqual([
+      {
+        level: "info",
+        message: "review settings from action inputs",
+        data: {
+          model: "test/model",
+          fallbackModel: null,
+          phases: "parallel",
+          reviewTimeoutSeconds: 1500,
+          severityThreshold: "low",
+          maxFindings: "uncapped",
+          traceRelatedFiles: true,
+          maxRelatedFiles: 8,
+          maxRelatedDocs: 4,
+          maxScanFiles: 5000,
+          maxScanBytes: 262144,
+          priorityDocs: [],
+          excludePaths: "none",
+          diffExcludePaths: { defaultPatterns: [], diffExcludePathPatterns: [] },
+          respectLinguistGenerated: true,
+          contextBudgetTokens: 600_000,
+          conventionsFile: "AGENTS.md",
+          costSummary: true,
+        },
+      },
+    ])
+  })
+
   describe("event resolution", () => {
     it("returns skipped result for non-PR events without calling any stubs", async () => {
       const stubs = makeOrchestrateDeps({
-        eventName: "push",
-        payload: {},
+        resolvedEvent: { kind: "not_a_pr", reason: "unsupported event: push" },
       })
       const logger = createTestLogger()
 
@@ -586,7 +677,7 @@ describe("orchestrate", () => {
 
     it("fetches PR context when event needs fetch", async () => {
       const stubs = makeOrchestrateDeps({
-        config: { prNumberOverride: 42 },
+        resolvedEvent: { kind: "needs_fetch", prNumber: 42 },
       })
       const logger = createTestLogger()
 
@@ -682,8 +773,168 @@ describe("orchestrate", () => {
       expect(first(stubs.submitReviewCalls)).toEqual({
         prNumber: fixturePrContext.prNumber,
         commitId: fixturePrContext.headSha,
-        body: buildSkipBody({ reason: skipReason }),
+        body: buildSkipBody({
+          reason: skipReason,
+          detail: sampleDiffBudgetAdvice("@umm review context_budget_tokens=100000"),
+        }),
       })
+    })
+
+    it("repeats the PR's other settings in the comment it suggests for a too-large diff", async () => {
+      const stubs = makeOrchestrateDeps({
+        config: { contextBudgetTokens: 500 },
+        pullRequestSettings: appliedSettings,
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({
+          reason: `diff too large for context budget (${sampleDiffTokens} tokens, limit 250 of 500)`,
+          detail: `${sampleDiffBudgetAdvice("@umm review context_budget_tokens=100000 phases=combined")}\n\n${appliedSettingsNote}`,
+        }),
+      ])
+    })
+
+    it("names no file that is already excluded among the largest of a too-large diff", async () => {
+      const excludedPaths = ["src/greeter.ts", "assets/logo.png"]
+      const stubs = makeOrchestrateDeps({
+        config: {
+          contextBudgetTokens: 10,
+          diffExcludePaths: { defaultPatterns: [], diffExcludePathPatterns: excludedPaths },
+        },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      const keptFiles = fixtureFiles.filter((file) => {
+        return !excludedPaths.includes(file.to ?? file.from ?? "")
+      })
+      const excludedNote = [
+        "2 changed file(s) excluded from review (content not shown):",
+        "- src/greeter.ts (+4/-1, diff_exclude_paths input)",
+        "- assets/logo.png (+0/-0, diff_exclude_paths input)",
+      ].join("\n")
+      const diffTokens = estimateTokens(`${annotateDiff(keptFiles)}\n\n${excludedNote}`)
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({
+          reason: `diff too large for context budget (${diffTokens} tokens, limit 5 of 10)`,
+          detail: sampleDiffBudgetAdvice("@umm review context_budget_tokens=100000", [
+            "- `src/new-name.ts` (58 tokens)",
+            "- `src/no-trailing-newline.ts` (42 tokens)",
+            "- `src/removed-file.ts` (34 tokens)",
+            "- `src/added-file.ts` (33 tokens)",
+          ]),
+        }),
+      ])
+    })
+
+    it("suggests a budget that gets the same diff past the size check", async () => {
+      const skippedStubs = makeOrchestrateDeps({ config: { contextBudgetTokens: 10 } })
+      await orchestrate(skippedStubs.deps, createTestLogger())
+      const suggestedBudget = /context_budget_tokens=(?<tokens>\d+)/.exec(
+        first(skippedStubs.submitReviewCalls).body,
+      )?.groups?.tokens
+      expect(suggestedBudget).toBe("100000")
+
+      const reviewedStubs = makeOrchestrateDeps({
+        config: { contextBudgetTokens: Number(suggestedBudget) },
+      })
+      const result = await orchestrate(reviewedStubs.deps, createTestLogger())
+
+      expect(result.skippedReason).toBe("")
+      expect(reviewedStubs.generateFindingsCalls).toHaveLength(1)
+    })
+
+    it("suggests a budget with room for the diff to grow", async () => {
+      // Twice this diff rounds up to 500,000, whose limit a slightly larger push
+      // would pass
+      const fileLine = `+${"x".repeat(99)}\n`
+      const makeLargeDiff = (lineCount: number): string => {
+        return `diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,${lineCount} @@\n${fileLine.repeat(lineCount)}`
+      }
+      const largeDiff = makeLargeDiff(8_800)
+      const largeDiffTokens = estimateTokens(annotateDiff(parseDiff(largeDiff)))
+      expect(largeDiffTokens).toBeGreaterThan(228_000)
+      expect(largeDiffTokens).toBeLessThanOrEqual(250_000)
+      const stubs = makeOrchestrateDeps({
+        config: { contextBudgetTokens: 400_000 },
+        githubClient: { fetchDiff: async () => ({ kind: "ok" as const, diff: largeDiff }) },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(first(stubs.submitReviewCalls).body).toContain(
+        "\n@umm review context_budget_tokens=600000\n",
+      )
+    })
+
+    it("skips without fetching the diff or calling the model when a comment's settings can't be used", async () => {
+      const stubs = makeOrchestrateDeps({
+        pullRequestSettings: {
+          status: "invalid",
+          problems: [
+            'phases: "paralel" is not one of combined | parallel | sequential',
+            "context_budget: not a setting that a comment can change",
+          ],
+          commentUrl: "https://github.com/test/pull/7#issuecomment-1",
+          unusedCommentUrl: null,
+        },
+      })
+
+      const result = await orchestrate(stubs.deps, createTestLogger())
+
+      const skipReason = "the settings in a comment on this PR can't be used"
+      expect(result).toEqual({
+        findingsCount: 0,
+        reviewUrl: "https://github.com/test/review/1",
+        modelUsed: "",
+        skippedReason: skipReason,
+        phases: [],
+        reviewSummaryMarkdown: null,
+        costSummaryMarkdown: null,
+        conventionsNote: null,
+      })
+      expect(stubs.fetchDiffCalls).toEqual([])
+      expect(stubs.generateFindingsCalls).toEqual([])
+      expect(stubs.submitReviewCalls).toEqual([
+        {
+          prNumber: fixturePrContext.prNumber,
+          commitId: fixturePrContext.headSha,
+          body: buildSkipBody({
+            reason: skipReason,
+            detail: `What is wrong in [the comment](https://github.com/test/pull/7#issuecomment-1):
+
+- \`phases: "paralel" is not one of combined | parallel | sequential\`
+- \`context_budget: not a setting that a comment can change\`
+
+Every review of this PR is skipped until you post a corrected comment or delete this one. After a deletion, an older comment with settings counts again, if there is one.
+
+See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-for-one-pr).`,
+          }),
+        },
+      ])
+    })
+
+    it.each<{ label: string; githubClient: Partial<GithubClient>; reason: string }>([
+      {
+        label: "a diff over GitHub's limits",
+        githubClient: { fetchDiff: async () => ({ kind: "too_large" as const }) },
+        reason: "diff exceeds GitHub's diff API limits",
+      },
+      {
+        label: "an empty diff",
+        githubClient: { fetchDiff: async () => ({ kind: "ok" as const, diff: "" }) },
+        reason: "empty diff",
+      },
+    ])("names the PR's own settings in the skip for $label", async ({ githubClient, reason }) => {
+      const stubs = makeOrchestrateDeps({ githubClient, pullRequestSettings: appliedSettings })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({ reason, detail: appliedSettingsNote }),
+      ])
     })
 
     it("posts skip review when every changed file matches diff_exclude_paths", async () => {
@@ -720,15 +971,40 @@ describe("orchestrate", () => {
         body: buildSkipBody({
           reason: skipReason,
           detail: [
-            "- src/greeter.ts (+4/-1, diff_exclude_paths input)",
-            "- src/added-file.ts (+3/-0, diff_exclude_paths input)",
-            "- src/removed-file.ts (+0/-3, diff_exclude_paths input)",
-            "- src/new-name.ts (+1/-1, diff_exclude_paths input)",
-            "- assets/logo.png (+0/-0, diff_exclude_paths input)",
-            "- src/no-trailing-newline.ts (+1/-1, diff_exclude_paths input)",
+            "- `src/greeter.ts` (+4/-1, diff_exclude_paths input)",
+            "- `src/added-file.ts` (+3/-0, diff_exclude_paths input)",
+            "- `src/removed-file.ts` (+0/-3, diff_exclude_paths input)",
+            "- `src/new-name.ts` (+1/-1, diff_exclude_paths input)",
+            "- `assets/logo.png` (+0/-0, diff_exclude_paths input)",
+            "- `src/no-trailing-newline.ts` (+1/-1, diff_exclude_paths input)",
           ].join("\n"),
         }),
       })
+    })
+
+    it("shows an excluded file's path as code, so that Markdown in it stays text", async () => {
+      const diff = `diff --git a/[na\`me](docs)/yarn.lock b/[na\`me](docs)/yarn.lock
+--- a/[na\`me](docs)/yarn.lock
++++ b/[na\`me](docs)/yarn.lock
+@@ -1 +1 @@
+-old
++new
+`
+      const stubs = makeOrchestrateDeps({
+        config: {
+          diffExcludePaths: { defaultPatterns: ["**/yarn.lock"], diffExcludePathPatterns: [] },
+        },
+        githubClient: { fetchDiff: async () => ({ kind: "ok" as const, diff }) },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({
+          reason: "all 1 changed file(s) excluded from review (1 by built-in default list)",
+          detail: "- ``[na`me](docs)/yarn.lock`` (+1/-1, built-in default list)",
+        }),
+      ])
     })
 
     it("attributes the all-excluded skip to the default list when no operator pattern is set", async () => {
@@ -3881,6 +4157,29 @@ index 3333333..4444444 100644
       ])
     })
 
+    it("names the PR's own settings in the status comment", async () => {
+      const stubs = makeOrchestrateDeps({
+        pullRequestSettings: {
+          status: "applied",
+          settings: [{ name: "context_budget_tokens", value: "600000" }],
+          commentUrl: "https://github.com/test/pull/7#issuecomment-1",
+          unusedCommentUrl: null,
+        },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(stubs.upsertSummaryCommentCalls).toEqual([
+        expectedStatus({
+          isFirstRun: true,
+          postedCount: fixtureReviewResponse.findings.length,
+          totalCount: fixtureReviewResponse.findings.length,
+          pullRequestSettingsNote:
+            "This PR's own settings, from [this comment](https://github.com/test/pull/7#issuecomment-1): `context_budget_tokens=600000`.",
+        }),
+      ])
+    })
+
     it("counts duplicate anchors for one finding once in the status comment", async () => {
       const findings = fixtureReviewResponse.findings
       const duplicateFinding = findings[0]
@@ -4662,8 +4961,7 @@ index 3333333..4444444 100644
 
     it("creates no check run for non-PR events", async () => {
       const stubs = makeOrchestrateDeps({
-        eventName: "push",
-        payload: {},
+        resolvedEvent: { kind: "not_a_pr", reason: "unsupported event: push" },
       })
       const logger = createTestLogger()
 

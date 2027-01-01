@@ -485,6 +485,7 @@ export const buildStatusComment = ({
   model,
   contextNotes = [],
   conventionsNote,
+  pullRequestSettingsNote,
   incompletePhases = [],
   reviewDeadlineExceeded = false,
 }: {
@@ -499,6 +500,9 @@ export const buildStatusComment = ({
   /** Truncated-conventions line; shown outside the collapsed context notes
    *  because, like the cap and incomplete-phase notes, it reports lost coverage. */
   conventionsNote?: string
+  /** Line on the settings a comment gave this PR, or on why a comment's settings
+   *  were not used. */
+  pullRequestSettingsNote?: string | null
   /** Ids of review phases that ended without an accepted response. */
   incompletePhases?: string[]
   /** True when deadline expiry left phases incomplete. */
@@ -529,6 +533,7 @@ export const buildStatusComment = ({
     .filter(Boolean)
     .join("\n\n")
   const conventionsLine = conventionsNote ? `_${conventionsNote}_` : ""
+  const settingsLine = pullRequestSettingsNote ? `_${pullRequestSettingsNote}_` : ""
   const contextSection =
     contextNotes.length === 0
       ? ""
@@ -542,6 +547,7 @@ export const buildStatusComment = ({
     capNote,
     incompleteNote,
     conventionsLine,
+    settingsLine,
     contextSection,
     attribution,
   ]
