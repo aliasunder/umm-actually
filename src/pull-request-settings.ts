@@ -86,6 +86,11 @@ const splitSetting = (word: string): PullRequestSetting | null => {
   return { name: word.slice(0, separatorIndex), value: word.slice(separatorIndex + 1) }
 }
 
+const setsInputByName = (word: string): boolean => {
+  const setting = splitSetting(word)
+  return setting !== null && inputNames.has(setting.name)
+}
+
 /** The words of a comment that carries settings, or null for any other comment.
  *  Prose can follow the command, also prose with an equals sign. So a line
  *  carries settings only when it begins with one or sets an input by its name. */
@@ -95,11 +100,7 @@ const readSettingsWords = (commentBody: string): string[] | null => {
   if (!words) return null
 
   const beginsWithSetting = words[0]?.includes("=")
-  const setsAnInput = words.some((word) => {
-    const setting = splitSetting(word)
-    return setting !== null && inputNames.has(setting.name)
-  })
-  return beginsWithSetting || setsAnInput ? words : null
+  return beginsWithSetting || words.some(setsInputByName) ? words : null
 }
 
 /** A problem with a name leaves the value out, because someone may have pasted
@@ -111,6 +112,14 @@ const findSettingProblem = (word: string): string | null => {
 
   if (!settableConfigKeys.has(setting.name)) {
     return `${setting.name}: not a setting that a comment can change`
+  }
+
+  // A comma continues a list, so the next setting would become part of this
+  // value, and inputs that take any text would accept it
+  const [, ...laterEntries] = setting.value.split(",")
+
+  if (laterEntries.some(setsInputByName)) {
+    return `${setting.name}: put a space, not a comma, before the next setting`
   }
 
   if (/["']/.test(setting.value)) return `${setting.name}: write the value without quotes`

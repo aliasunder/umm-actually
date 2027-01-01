@@ -226,6 +226,16 @@ describe("resolvePullRequestSettings", () => {
         problems: ["model: write the value without quotes"],
       },
       {
+        label: "a comma between two settings",
+        body: "@umm review diff_exclude_paths=docs/**, context_budget_tokens=600000",
+        problems: ["diff_exclude_paths: put a space, not a comma, before the next setting"],
+      },
+      {
+        label: "a comma before a secret input, without its value",
+        body: "@umm review model=openai/gpt-5, openrouter_api_key=sk-or-secret",
+        problems: ["model: put a space, not a comma, before the next setting"],
+      },
+      {
         label: "a value the input refuses",
         body: "@umm review context_budget_tokens=600k phases=paralel",
         problems: [
