@@ -318,6 +318,13 @@ const buildSkipBody = ({ reason, detail }: { reason: string; detail?: string }):
  *  files, and the smallest, assets/logo.png, is left out. */
 const sampleDiffBudgetAdvice = (
   suggestedComment: string,
+  largestFiles = [
+    "- `src/greeter.ts` (157 tokens)",
+    "- `src/new-name.ts` (58 tokens)",
+    "- `src/no-trailing-newline.ts` (42 tokens)",
+    "- `src/removed-file.ts` (34 tokens)",
+    "- `src/added-file.ts` (33 tokens)",
+  ],
 ): string => `To review this PR anyway, raise its budget with the comment below. The budget has to fit your model's context window, and the comment counts only when its author can write to this repository.
 
 \`\`\`text
@@ -326,11 +333,7 @@ ${suggestedComment}
 
 Or leave files out of the review with \`diff_exclude_paths\`. The largest files in the diff:
 
-- \`src/greeter.ts\` (157 tokens)
-- \`src/new-name.ts\` (58 tokens)
-- \`src/no-trailing-newline.ts\` (42 tokens)
-- \`src/removed-file.ts\` (34 tokens)
-- \`src/added-file.ts\` (33 tokens)
+${largestFiles.join("\n")}
 
 See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-for-one-pr).`
 
@@ -613,6 +616,42 @@ const makeOrchestrateDeps = (
 }
 
 describe("orchestrate", () => {
+  it("logs the values in force under the text that log searches look for", async () => {
+    const stubs = makeOrchestrateDeps({
+      config: { contextBudgetTokens: 600_000, phases: "parallel" },
+    })
+    const logger = createTestLogger()
+
+    await orchestrate(stubs.deps, logger)
+
+    expect(logsWithMessage(logger, "review settings from action inputs")).toEqual([
+      {
+        level: "info",
+        message: "review settings from action inputs",
+        data: {
+          model: "test/model",
+          fallbackModel: null,
+          phases: "parallel",
+          reviewTimeoutSeconds: 1500,
+          severityThreshold: "low",
+          maxFindings: "uncapped",
+          traceRelatedFiles: true,
+          maxRelatedFiles: 8,
+          maxRelatedDocs: 4,
+          maxScanFiles: 5000,
+          maxScanBytes: 262144,
+          priorityDocs: [],
+          excludePaths: "none",
+          diffExcludePaths: { defaultPatterns: [], diffExcludePathPatterns: [] },
+          respectLinguistGenerated: true,
+          contextBudgetTokens: 600_000,
+          conventionsFile: "AGENTS.md",
+          costSummary: true,
+        },
+      },
+    ])
+  })
+
   describe("event resolution", () => {
     it("returns skipped result for non-PR events without calling any stubs", async () => {
       const stubs = makeOrchestrateDeps({
@@ -757,12 +796,46 @@ describe("orchestrate", () => {
       ])
     })
 
+    it("names no file that is already excluded among the largest of a too-large diff", async () => {
+      const excludedPaths = ["src/greeter.ts", "assets/logo.png"]
+      const stubs = makeOrchestrateDeps({
+        config: {
+          contextBudgetTokens: 10,
+          diffExcludePaths: { defaultPatterns: [], diffExcludePathPatterns: excludedPaths },
+        },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      const keptFiles = fixtureFiles.filter((file) => {
+        return !excludedPaths.includes(file.to ?? file.from ?? "")
+      })
+      const excludedNote = [
+        "2 changed file(s) excluded from review (content not shown):",
+        "- src/greeter.ts (+4/-1, diff_exclude_paths input)",
+        "- assets/logo.png (+0/-0, diff_exclude_paths input)",
+      ].join("\n")
+      const diffTokens = estimateTokens(`${annotateDiff(keptFiles)}\n\n${excludedNote}`)
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({
+          reason: `diff too large for context budget (${diffTokens} tokens, limit 5 of 10)`,
+          detail: sampleDiffBudgetAdvice("@umm review context_budget_tokens=100000", [
+            "- `src/new-name.ts` (58 tokens)",
+            "- `src/no-trailing-newline.ts` (42 tokens)",
+            "- `src/removed-file.ts` (34 tokens)",
+            "- `src/added-file.ts` (33 tokens)",
+          ]),
+        }),
+      ])
+    })
+
     it("suggests a budget that gets the same diff past the size check", async () => {
       const skippedStubs = makeOrchestrateDeps({ config: { contextBudgetTokens: 10 } })
       await orchestrate(skippedStubs.deps, createTestLogger())
       const suggestedBudget = /context_budget_tokens=(?<tokens>\d+)/.exec(
         first(skippedStubs.submitReviewCalls).body,
       )?.groups?.tokens
+      expect(suggestedBudget).toBe("100000")
 
       const reviewedStubs = makeOrchestrateDeps({
         config: { contextBudgetTokens: Number(suggestedBudget) },

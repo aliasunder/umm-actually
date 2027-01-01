@@ -1593,7 +1593,29 @@ describe("fetchUserComments", () => {
     },
   })
 
-  it("returns people's comments newest first across pages, each page asked for from the newest back", async () => {
+  it("asks GitHub for the newest comments and every field it reads from one", async () => {
+    // The stub answers whatever the query says, so only this test notices a query
+    // that reads from the oldest comment on or no longer names a field
+    const expectedQuery = [
+      "query ($owner: String!, $repo: String!, $prNumber: Int!, $cursor: String) {",
+      "repository(owner: $owner, name: $repo) {",
+      "pullRequest(number: $prNumber) {",
+      "comments(last: 100, before: $cursor) {",
+      "pageInfo { hasPreviousPage startCursor }",
+      "nodes { author { __typename login } body url }",
+      "} } } }",
+    ].join(" ")
+    const stub = makeOctokitStub({ graphqlResponses: [commentsPage([])] })
+    const { client } = makeClient(stub)
+
+    await client.fetchUserComments({ prNumber: 7 })
+
+    expect(stub.graphqlCalls.map(({ query }) => query.replace(/\s+/g, " ").trim())).toEqual([
+      expectedQuery,
+    ])
+  })
+
+  it("returns people's comments newest first across pages, following each page's cursor to the older one", async () => {
     const stub = makeOctokitStub({
       graphqlResponses: [
         commentsPage(
@@ -1660,6 +1682,20 @@ describe("fetchUserComments", () => {
         data: { prNumber: 7, userCommentCount: 10 },
       },
     ])
+  })
+
+  it("logs no cap warning when the tenth page is the last one", async () => {
+    const stub = makeOctokitStub({
+      graphqlResponses: Array.from({ length: 10 }, (_, index) => {
+        return commentsPage([makeCommentNode()], index < 9 ? `cursor-${index + 1}` : null)
+      }),
+    })
+    const { client, logger } = makeClient(stub)
+
+    await client.fetchUserComments({ prNumber: 7 })
+
+    expect(stub.graphqlCalls).toHaveLength(10)
+    expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([])
   })
 
   it("throws on an answer it cannot read", async () => {

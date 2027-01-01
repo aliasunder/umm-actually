@@ -189,6 +189,14 @@ describe("resolvePullRequestSettings", () => {
         settings: [{ name: "phases", value: "parallel" }],
       },
       {
+        label: "settings separated by tabs and repeated spaces",
+        body: "@umm review \tphases=parallel \t  max_findings=3",
+        settings: [
+          { name: "phases", value: "parallel" },
+          { name: "max_findings", value: "3" },
+        ],
+      },
+      {
         label: "code formatting around a setting",
         body: "@umm review `phases=parallel`",
         settings: [{ name: "phases", value: "parallel" }],
@@ -213,6 +221,11 @@ describe("resolvePullRequestSettings", () => {
         label: "an unknown name",
         body: "@umm review context_budget=600000",
         problems: ["context_budget: not a setting that a comment can change"],
+      },
+      {
+        label: "an input's name mistyped with hyphens",
+        body: "@umm review context-budget-tokens=600000",
+        problems: ["context-budget-tokens: not a setting that a comment can change"],
       },
       {
         label: "a secret input, without its value",
@@ -245,6 +258,11 @@ describe("resolvePullRequestSettings", () => {
       {
         label: "a name given twice",
         body: "@umm review phases=parallel phases=combined",
+        problems: ["phases: given more than once"],
+      },
+      {
+        label: "a name given three times, with one message",
+        body: "@umm review phases=parallel phases=combined phases=sequential",
         problems: ["phases: given more than once"],
       },
       {
@@ -367,15 +385,17 @@ describe("resolvePullRequestSettings", () => {
       },
     )
 
-    it("uses nothing from people who cannot write, looks each up once and names the newest comment", async () => {
+    const commentsByPeopleWhoCannotWrite = [
+      makeComment(3, "@umm review context_budget_tokens=900000", "fork-author"),
+      makeComment(2, "@umm review context_budget_tokens=800000", "fork-author"),
+      makeComment(1, "@umm review context_budget_tokens=700000", "outsider"),
+    ]
+
+    it("uses nothing from people who cannot write, and names the newest comment", async () => {
       const workflowInputs = makeWorkflowInputs()
 
       const resolved = await resolveWithComments({
-        comments: [
-          makeComment(3, "@umm review context_budget_tokens=900000", "fork-author"),
-          makeComment(2, "@umm review context_budget_tokens=800000", "fork-author"),
-          makeComment(1, "@umm review context_budget_tokens=700000", "outsider"),
-        ],
+        comments: commentsByPeopleWhoCannotWrite,
         workflowInputs,
       })
 
@@ -384,10 +404,22 @@ describe("resolvePullRequestSettings", () => {
         unusedCommentUrl: `${COMMENT_URL}3`,
       })
       expect(resolved.config).toEqual(parseConfig(workflowInputs))
-      expect(resolved.permissionLookups).toEqual(["fork-author", "outsider"])
+    })
+
+    it("looks up an author of several comments once", async () => {
+      const { permissionLookups } = await resolveWithComments({
+        comments: commentsByPeopleWhoCannotWrite,
+      })
+
+      expect(permissionLookups).toEqual(["fork-author", "outsider"])
+    })
+
+    it("warns about each comment that is not used", async () => {
+      const { logger } = await resolveWithComments({ comments: commentsByPeopleWhoCannotWrite })
+
       expect(
         logsWithMessage(
-          resolved.logger,
+          logger,
           "settings comment not used — its author could not be confirmed as able to write",
         ),
       ).toEqual(
@@ -531,6 +563,23 @@ describe("resolvePullRequestSettings", () => {
       })
 
       expect(config).toEqual(parseConfig(makeWorkflowInputs({ diffExcludePaths: mergedValue })))
+    })
+
+    it("adds nothing to diff_exclude_paths with an empty value", async () => {
+      const workflowInputs = makeWorkflowInputs({ diffExcludePaths: "snapshots/" })
+
+      const { config, pullRequestSettings } = await resolveWithComments({
+        comments: [makeComment(1, "@umm review diff_exclude_paths=")],
+        workflowInputs,
+      })
+
+      expect(pullRequestSettings).toEqual({
+        status: "applied",
+        settings: [{ name: "diff_exclude_paths", value: "" }],
+        commentUrl: `${COMMENT_URL}1`,
+        unusedCommentUrl: null,
+      })
+      expect(config).toEqual(parseConfig(workflowInputs))
     })
 
     it("turns a boolean off with false", async () => {
