@@ -86,8 +86,9 @@ A comment on a PR can change the settings of that PR's reviews, except the two
 credentials and the PR number. It can therefore raise what a review costs, or
 name another model and so choose who receives the code. Only comments from people
 who can write to the repository count. The action checks the account, not who
-wrote the comment. Such a person can already set every input for the reviews that
-a push starts, by editing the workflow on a branch.
+wrote the comment. In most repositories, anyone who can write can already set
+every input for the reviews that a push starts, by editing the workflow on a
+branch. A rule that protects the workflow files does not cover these comments.
 
 ## Reporting a vulnerability
 

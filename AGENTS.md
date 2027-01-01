@@ -41,14 +41,14 @@ src/
 ## Module layering
 
 Pure leaves (`diff/`, `review/`) → I/O clients (`github/`, `openrouter/`,
-`context/`) → composition (`pull-request-settings.ts`, `orchestrate.ts`) → entry points (`main.ts` for the
-action, `scripts/replay/replay.ts` for the replay command). Only the entry
-points construct SDK clients and touch real `process.env`, except that
-`logger.ts` reads `LOG_LEVEL`. Nothing in `src/` imports from `scripts/`. A pure
-module never imports an I/O module, except for types: a
-`@typescript-eslint/no-restricted-imports` block in `eslint.config.ts` enforces
-it. Tests are the outermost layer, so only tests import from a `__tests__/`
-folder.
+`context/`) → composition (`pull-request-settings.ts`, `orchestrate.ts`) →
+entry points (`main.ts` for the action, `scripts/replay/replay.ts` for the
+replay command). Only the entry points construct SDK clients and touch real
+`process.env`, except that `logger.ts` reads `LOG_LEVEL`. Nothing in `src/`
+imports from `scripts/`. A pure module never imports an I/O module, except for
+types: a `@typescript-eslint/no-restricted-imports` block in `eslint.config.ts`
+enforces it. Tests are the outermost layer, so only tests import from a
+`__tests__/` folder.
 
 Use the official SDKs — don't hand-roll what `@actions/core`,
 `@actions/github` (octokit), `@openrouter/agent`, `@openrouter/sdk` (installed
@@ -58,9 +58,10 @@ Before writing any parsing or validation helper, check the SDK's utility
 surface first: `@actions/core` ships `getBooleanInput` (strict YAML 1.2
 booleans).
 Values an SDK util already parses arrive pre-parsed in `RawInputs` (the type
-in `config.ts`, built by `collectRawInputs` in `main.ts`). Our own validation
-rules live in `config.ts`. Zod validates the things that are genuinely ours:
-LLM structured output and action config.
+in `config.ts`, built by `collectRawInputs` in `main.ts`). A boolean that a
+comment on the PR sets arrives there as text. Our own validation rules live in
+`config.ts`. Zod validates the things that are genuinely ours: LLM structured
+output and action config.
 
 Keep provider details in `github/` or `openrouter/` and review logic out of
 both. Decide separately on a second provider adapter.
@@ -201,9 +202,9 @@ files. Prefer SDK-provided types over redefining shapes.
   repeated text. Extract when code holds one decision that must change in
   several places together, or to name a decision worth naming. A
   one-expression wrapper over an SDK or Zod call stays inline even with
-  several call sites (`z.boolean().default(true)` at each input, not a
-  `booleanOrDefault(true)` helper). A parameter a function only forwards
-  means the seam is wrong — compile configuration once into a
+  several call sites (`z.string().min(1, "a value is required")` at each
+  required input, not a `requiredText()` helper). A parameter a function only
+  forwards means the seam is wrong — compile configuration once into a
   factory/closure and pass the resulting collaborator, never thread config
   through layers that don't read it. One concern stays in one module; a
   module boundary needs an independent consumer, so files that only import
