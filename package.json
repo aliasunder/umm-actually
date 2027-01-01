@@ -18,6 +18,7 @@
     "knip": "knip",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench": "tsc && vitest bench --run --config vitest.bench.config.ts",
     "replay": "tsc && node dist/scripts/replay/replay.js",
     "prepare": "husky"
   },
@@ -52,6 +53,7 @@
     }
   },
   "devDependencies": {
+    "@codspeed/vitest-plugin": "6.1.1",
     "@eslint/js": "10.0.1",
     "@stylistic/eslint-plugin": "6.1.1",
     "@types/luxon": "3.7.6",

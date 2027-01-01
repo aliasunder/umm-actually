@@ -43,6 +43,22 @@ knip on it, then runs ESLint, markdownlint and Prettier on the staged `.ts`,
 To see what a prompt or model change does to reviews before it ships, replay past
 pull requests: [scripts/replay/README.md](./scripts/replay/README.md).
 
+## Benchmarks
+
+The benchmarks in `benchmarks/` measure the work the action does on its own
+CPU: diff parsing and annotation, diff exclusion, prompt assembly, and finding
+deduplication and mapping. They run on synthetic inputs the size of a large
+pull request.
+
+```bash
+npm run bench  # compiles with tsc, then runs dist/benchmarks with Vitest
+```
+
+The CodSpeed workflow runs the same command on every PR and on `main`, in
+CodSpeed's CPU simulation mode, and
+[CodSpeed](https://app.codspeed.io/aliasunder/umm-actually) reports on the PR
+which benchmarks got faster or slower.
+
 ## Code conventions
 
 Conventions live in [AGENTS.md](./AGENTS.md) — the single source of truth. Key

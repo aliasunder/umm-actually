@@ -21,6 +21,7 @@ its callers, and pre-existing bugs in traced code are valid findings.
     install-deps.sh # loads nvm, runs npm ci when a fresh clone or worktree has no node_modules
 action.yml # action metadata — inputs/outputs, runs.using: docker
 assets/ # README finding image (light/dark), link preview card (SVG includes render/upload steps)
+benchmarks/ # Vitest benchmarks on synthetic large-PR inputs, run by the CodSpeed workflow; `npm run bench` runs their tsc output in dist/ (vitest.bench.config.ts), excluded from action image
 Dockerfile # multi-stage: build (tsc) → slim runtime
 fixtures/ # test fixtures (event payloads, sample diff, LLM responses)
 scripts/
