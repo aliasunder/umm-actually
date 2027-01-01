@@ -791,7 +791,7 @@ describe("orchestrate", () => {
       expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
         buildSkipBody({
           reason: `diff too large for context budget (${sampleDiffTokens} tokens, limit 250 of 500)`,
-          detail: `${sampleDiffBudgetAdvice("@umm review phases=combined context_budget_tokens=100000")}\n\n${appliedSettingsNote}`,
+          detail: `${sampleDiffBudgetAdvice("@umm review context_budget_tokens=100000 phases=combined")}\n\n${appliedSettingsNote}`,
         }),
       ])
     })

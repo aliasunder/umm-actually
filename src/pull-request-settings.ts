@@ -136,8 +136,9 @@ const readSettingsWords = (commentBody: string): string[] | null => {
   return carriesSettings ? words : null
 }
 
-/** A straight or a curly quotation mark. Phone keyboards insert the curly ones. */
-const QUOTATION_MARK = /["'“”‘’]/
+/** A straight or a curly quotation mark around a value or an entry of a list. Phone
+ *  keyboards insert the curly ones. An apostrophe inside a path is no quote. */
+const QUOTED_ENTRY = /(?:^|,)["'“”‘’]|["'“”‘’](?:,|$)/
 
 /** What is wrong with one word of a settings line, or null. The message repeats
  *  no value and no word that is not a setting, because someone may have pasted a
@@ -159,7 +160,7 @@ const findSettingProblem = (word: string): string | null => {
     return `${setting.name}: put a space, not a comma, before the next setting`
   }
 
-  if (QUOTATION_MARK.test(setting.value)) return `${setting.name}: write the value without quotes`
+  if (QUOTED_ENTRY.test(setting.value)) return `${setting.name}: write the value without quotes`
   return null
 }
 
@@ -445,8 +446,11 @@ export const renderInvalidSettingsDetail = ({
   ].join("\n\n")
 }
 
-/** The comment that gives the PR one more setting. It repeats the settings in
- *  force, because the newest comment with settings replaces every older one. */
+/** The comment that gives the PR one more setting.
+ *  - It repeats the settings in force, because the newest comment with settings
+ *    replaces every older one.
+ *  - The new setting goes first. The last one in force can end with a comma, and
+ *    after a comma the next setting would count as part of its list. */
 export const suggestReviewComment = ({
   pullRequestSettings,
   newSetting,
@@ -457,8 +461,8 @@ export const suggestReviewComment = ({
   const settingsInForce =
     pullRequestSettings.status === "applied" ? pullRequestSettings.settings : []
   const settings = [
-    ...settingsInForce.filter((setting) => setting.name !== newSetting.name),
     newSetting,
+    ...settingsInForce.filter((setting) => setting.name !== newSetting.name),
   ]
   return `${REVIEW_COMMAND} ${formatSettings(settings)}`
 }

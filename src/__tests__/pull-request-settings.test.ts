@@ -179,6 +179,11 @@ describe("resolvePullRequestSettings", () => {
         settings: [{ name: "exclude_paths", value: "a=b" }],
       },
       {
+        label: "a path with an apostrophe",
+        body: "@umm review conventions_file=team's/AGENTS.md",
+        settings: [{ name: "conventions_file", value: "team's/AGENTS.md" }],
+      },
+      {
         label: "a later list entry that is a path with an equals sign",
         body: "@umm review exclude_paths=fixtures, data/date=2026",
         settings: [{ name: "exclude_paths", value: "fixtures,data/date=2026" }],
@@ -294,6 +299,11 @@ describe("resolvePullRequestSettings", () => {
         label: "a value in the quotes a phone inserts",
         body: "@umm review model=“openai/gpt-5”",
         problems: ["model: write the value without quotes"],
+      },
+      {
+        label: "a later list entry in quotes",
+        body: '@umm review exclude_paths=evals,"fixtures",docs',
+        problems: ["exclude_paths: write the value without quotes"],
       },
       {
         label: "a comma between two settings",
@@ -798,8 +808,8 @@ describe("suggestReviewComment", () => {
       pullRequestSettings: {
         status: "applied",
         settings: [
-          { name: "diff_exclude_paths", value: "docs/**,evals" },
           { name: "max_findings", value: "" },
+          { name: "diff_exclude_paths", value: "docs/**,evals," },
         ],
         commentUrl: "https://example.com/1",
         unusedCommentUrl: null,
@@ -814,9 +824,9 @@ describe("suggestReviewComment", () => {
     expect(pullRequestSettings).toEqual({
       status: "applied",
       settings: [
-        { name: "diff_exclude_paths", value: "docs/**,evals" },
-        { name: "max_findings", value: "" },
         { name: "context_budget_tokens", value: "600000" },
+        { name: "max_findings", value: "" },
+        { name: "diff_exclude_paths", value: "docs/**,evals," },
       ],
       commentUrl: `${COMMENT_URL}1`,
       unusedCommentUrl: null,
@@ -837,6 +847,6 @@ describe("suggestReviewComment", () => {
         },
         newSetting: { name: "context_budget_tokens", value: "600000" },
       }),
-    ).toBe("@umm review phases=parallel context_budget_tokens=600000")
+    ).toBe("@umm review context_budget_tokens=600000 phases=parallel")
   })
 })
