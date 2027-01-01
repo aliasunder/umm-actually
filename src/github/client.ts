@@ -656,9 +656,9 @@ export const createGithubClient = (
       if (!parsed.success) {
         throw new Error("unexpected pull request comments response shape")
       }
-      const { pageInfo, nodes: pageComments } = parsed.data.repository.pullRequest.comments
+      const { pageInfo, nodes: commentsOldestFirst } = parsed.data.repository.pullRequest.comments
 
-      for (const { author, body, url } of pageComments.toReversed()) {
+      for (const { author, body, url } of commentsOldestFirst.toReversed()) {
         if (author?.__typename === "User") {
           userComments.push({ authorLogin: author.login, body, url })
         }

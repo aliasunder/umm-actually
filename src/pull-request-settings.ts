@@ -38,7 +38,7 @@ export const SETTINGS_HELP_LINE =
 
 /** The review command at the start of a comment. GitHub's `startsWith`, which
  *  workflows use to start a review, ignores letter case too. */
-const REVIEW_COMMAND_PATTERN = /^@umm review(?=\s|$)/i
+const REVIEW_COMMAND_PATTERN = new RegExp(String.raw`^${REVIEW_COMMAND}(?=\s|$)`, "i")
 
 /** The two keys are secrets, and the PR number says which PR the comment is on. */
 const INPUTS_A_COMMENT_CANNOT_SET: ReadonlySet<keyof ActionConfig> = new Set([
@@ -47,15 +47,14 @@ const INPUTS_A_COMMENT_CANNOT_SET: ReadonlySet<keyof ActionConfig> = new Set([
   "prNumberOverride",
 ])
 
-const inputNames: ReadonlySet<string> = new Set(Object.values(ACTION_INPUT_NAMES))
+const allInputNames: ReadonlySet<string> = new Set(Object.values(ACTION_INPUT_NAMES))
 
 /** The config key of every input a comment can set, by the input's name. */
 const settableConfigKeys: ReadonlyMap<string, keyof ActionConfig> = new Map(
-  Object.entries(ACTION_INPUT_NAMES).flatMap(([configKey, inputName]) => {
-    return isConfigKey(configKey) && !INPUTS_A_COMMENT_CANNOT_SET.has(configKey)
-      ? [[inputName, configKey] as const]
-      : []
-  }),
+  Object.keys(ACTION_INPUT_NAMES)
+    .filter(isConfigKey)
+    .filter((configKey) => !INPUTS_A_COMMENT_CANNOT_SET.has(configKey))
+    .map((configKey) => [ACTION_INPUT_NAMES[configKey], configKey]),
 )
 
 /** The words after the review command on a comment's first line, or null when
@@ -68,15 +67,13 @@ const readCommandWords = (commentBody: string): string[] | null => {
 
   if (!REVIEW_COMMAND_PATTERN.test(firstLine)) return null
 
-  return firstLine
+  const singleSpacedText = firstLine
     .replace(REVIEW_COMMAND_PATTERN, "")
     .replaceAll("`", "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .join(" ")
-    .replaceAll(" ,", ",")
-    .replaceAll(", ", ",")
-    .split(" ")
+    .replaceAll(/\s+/g, " ")
+  const textWithJoinedLists = singleSpacedText.replaceAll(/ ?, ?/g, ",")
+
+  return textWithJoinedLists.split(" ").filter(Boolean)
 }
 
 /** The settings as a comment holds them, so a reader can paste them into one. */
@@ -84,17 +81,22 @@ const writeSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
   return settings.map(({ name, value }) => `${name}=${value}`).join(" ")
 }
 
-const splitSetting = (word: string): PullRequestSetting | null => {
-  const separatorIndex = word.indexOf("=")
+/** A setting as `name=value`. The name ends at the first equals sign, and the
+ *  value may be empty. */
+const SETTING_PATTERN = /^(?<name>[^=]+)=(?<value>.*)$/
 
-  // Zero means that the name is missing
-  if (separatorIndex < 1) return null
-  return { name: word.slice(0, separatorIndex), value: word.slice(separatorIndex + 1) }
+const splitSetting = (word: string): PullRequestSetting | null => {
+  const { name, value } = SETTING_PATTERN.exec(word)?.groups ?? {}
+
+  if (!name || value === undefined) return null
+  return { name, value }
 }
 
 const setsInputByName = (word: string): boolean => {
   const setting = splitSetting(word)
-  return setting !== null && inputNames.has(setting.name)
+
+  if (!setting) return false
+  return allInputNames.has(setting.name)
 }
 
 /** Also true for the slips `name: value` and `name = value`. The comment is then
@@ -104,7 +106,7 @@ const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<stri
 
   const [name = ""] = firstWord.split(":", 1)
   const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
-  return isFollowedByValue && inputNames.has(name)
+  return isFollowedByValue && allInputNames.has(name)
 }
 
 /** The words of a comment that carries settings, or null for any other comment.
@@ -186,8 +188,8 @@ const checkSettings = (
   settingsWords: ReadonlyArray<string>,
   workflowInputs: RawInputs,
 ): CheckedSettings => {
-  const settings = settingsWords.flatMap((word) => splitSetting(word) ?? [])
   const wordProblems = settingsWords.flatMap((word) => findSettingProblem(word) ?? [])
+  const settings = settingsWords.flatMap((word) => splitSetting(word) ?? [])
   const problems = [
     // Several stray words have the same problem
     ...new Set(wordProblems),
@@ -227,10 +229,11 @@ const findSettingsInForce = async (
     return settingsWords ? [{ comment, settingsWords }] : []
   })
 
+  const newestSettingsUrl = settingsComments[0]?.comment.url ?? null
+
   // Filled as the search goes back, so an author of several comments costs one
   // lookup
   const canWriteByLogin = new Map<string, boolean>()
-  const unusedComments: UserComment[] = []
 
   for (const settingsComment of settingsComments) {
     const { authorLogin, url } = settingsComment.comment
@@ -238,17 +241,19 @@ const findSettingsInForce = async (
     canWriteByLogin.set(authorLogin, canWrite)
 
     if (canWrite) {
-      return { inForce: settingsComment, unusedCommentUrl: unusedComments[0]?.url ?? null }
+      return {
+        inForce: settingsComment,
+        unusedCommentUrl: url === newestSettingsUrl ? null : newestSettingsUrl,
+      }
     }
 
     logger.warn("settings comment not used — its author could not be confirmed as able to write", {
       commentUrl: url,
       authorLogin,
     })
-    unusedComments.push(settingsComment.comment)
   }
 
-  return { inForce: null, unusedCommentUrl: unusedComments[0]?.url ?? null }
+  return { inForce: null, unusedCommentUrl: newestSettingsUrl }
 }
 
 const findPrNumber = (resolvedEvent: ResolvedEvent): number | null => {
@@ -300,7 +305,7 @@ export const resolvePullRequestSettings = async (
   const workflowConfig = parseConfig(workflowInputs)
   const prNumber = findPrNumber(resolvedEvent)
 
-  if (prNumber === null) {
+  if (!prNumber) {
     return {
       config: workflowConfig,
       pullRequestSettings: { status: "none", unusedCommentUrl: null },

@@ -86,6 +86,10 @@ import { normalizeWorkspacePath } from "./review/workspace-path.js"
  *  says which reads the floor protects priority docs from. */
 const PRIORITY_DOCS_BUDGET_FLOOR_RATIO = 0.1
 
+/** The most a diff may use, as a share of the context budget. A larger diff skips
+ *  the review. Context files get whatever the diff leaves. */
+const DIFF_BUDGET_LIMIT_RATIO = 0.5
+
 export type ReviewContext = {
   prContext: PrContext
   phase: ReviewPhase
@@ -182,17 +186,15 @@ const renderDiffBudgetAdvice = ({
   diffTokens: number
   pullRequestSettings: PullRequestSettings
 }): string => {
-  // A diff may use half the budget, so twice its size would just fit. The rest
-  // is room for the diff to grow by a tenth before it is skipped again
-  const BUDGET_PER_DIFF_TOKEN = 2.2
+  // Room for the diff to grow by a tenth before it is skipped again
+  const DIFF_GROWTH_FACTOR = 1.1
   const BUDGET_ROUNDING_TOKENS = 100_000
 
   // Enough to show what makes the diff large without filling the notice
   const LARGEST_FILES_SHOWN = 5
 
-  const suggestedBudget =
-    Math.ceil((diffTokens * BUDGET_PER_DIFF_TOKEN) / BUDGET_ROUNDING_TOKENS) *
-    BUDGET_ROUNDING_TOKENS
+  const neededBudget = (diffTokens * DIFF_GROWTH_FACTOR) / DIFF_BUDGET_LIMIT_RATIO
+  const suggestedBudget = Math.ceil(neededBudget / BUDGET_ROUNDING_TOKENS) * BUDGET_ROUNDING_TOKENS
   const suggestedComment = suggestReviewComment({
     pullRequestSettings,
     newSetting: { name: "context_budget_tokens", value: String(suggestedBudget) },
@@ -1223,9 +1225,7 @@ const runReviewPipeline = async (
     : annotateDiff(reviewableFiles)
   const diffTokens = estimateTokens(annotatedDiff)
 
-  // The diff may use at most half the context budget. Context files get
-  // whatever the diff leaves
-  const diffTokenLimit = Math.floor(config.contextBudgetTokens / 2)
+  const diffTokenLimit = Math.floor(config.contextBudgetTokens * DIFF_BUDGET_LIMIT_RATIO)
 
   if (diffTokens > diffTokenLimit) {
     return postSkipReview({
