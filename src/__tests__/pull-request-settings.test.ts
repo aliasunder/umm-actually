@@ -238,6 +238,11 @@ describe("resolvePullRequestSettings", () => {
         problems: ["write every setting as name=value, and notes on the lines below"],
       },
       {
+        label: "a setting after prose and a comma",
+        body: "@umm review the diff is large, context_budget_tokens=600000",
+        problems: ["write every setting as name=value, and notes on the lines below"],
+      },
+      {
         label: "a key after a space, without repeating it",
         body: "@umm review openrouter_api_key= sk-or-secret",
         problems: [

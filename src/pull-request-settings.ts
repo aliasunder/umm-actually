@@ -128,7 +128,11 @@ const readSettingsWords = (commentBody: string): string[] | null => {
 
   if (!words) return null
 
-  return beginsWithSetting(words) || words.some(setsInputByName) ? words : null
+  // readCommandWords joins the words around a comma, so a setting can be part of
+  // a longer word, as in `please, phases=parallel`
+  const entries = words.flatMap((word) => word.split(","))
+
+  return beginsWithSetting(words) || entries.some(setsInputByName) ? words : null
 }
 
 /** A straight or a curly quotation mark. Phone keyboards insert the curly ones. */
