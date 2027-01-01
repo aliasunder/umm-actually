@@ -89,7 +89,7 @@ const createRecordingGithubClient = (
       },
       fetchBotReviewComments: async () => [],
       fetchBotIssueComments: async () => [],
-      fetchUserComments: async () => [],
+      fetchUserComments: async () => ({ comments: [], isComplete: true }),
       canWriteToRepository: async () => false,
       upsertSummaryComment: async () => ({ url, created: true }),
       createCheckRun: async () => ({ checkRunId: 1 }),

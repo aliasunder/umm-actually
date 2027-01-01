@@ -63,12 +63,14 @@ const resolveWithComments = async ({
   writers = ["maintainer"],
   workflowInputs = makeWorkflowInputs(),
   resolvedEvent = { kind: "complete", context: prContext },
+  isComplete = true,
   fetchUserComments,
 }: {
   comments: UserComment[]
   writers?: string[]
   workflowInputs?: RawInputs
   resolvedEvent?: ResolvedEvent
+  isComplete?: boolean
   fetchUserComments?: GithubClient["fetchUserComments"]
 }) => {
   const fetchCalls: { prNumber: number }[] = []
@@ -84,7 +86,7 @@ const resolveWithComments = async ({
           fetchUserComments ??
           (async (params) => {
             fetchCalls.push(params)
-            return comments
+            return { comments, isComplete }
           }),
         canWriteToRepository: async (login) => {
           permissionLookups.push(login)
@@ -515,6 +517,33 @@ describe("resolvePullRequestSettings", () => {
       ])
     })
 
+    it("says that comments were left unread when none of the others has settings", async () => {
+      const workflowInputs = makeWorkflowInputs()
+
+      const { config, pullRequestSettings } = await resolveWithComments({
+        comments: [makeComment(2, "@umm review"), makeComment(1, "Looks good.")],
+        isComplete: false,
+        workflowInputs,
+      })
+
+      expect(pullRequestSettings).toEqual({ status: "unreadable" })
+      expect(config).toEqual(parseConfig(workflowInputs))
+    })
+
+    it("uses settings it found although older comments were left unread", async () => {
+      const { pullRequestSettings } = await resolveWithComments({
+        comments: [makeComment(1, "@umm review phases=parallel")],
+        isComplete: false,
+      })
+
+      expect(pullRequestSettings).toEqual({
+        status: "applied",
+        settings: [{ name: "phases", value: "parallel" }],
+        commentUrl: `${COMMENT_URL}1`,
+        unusedCommentUrl: null,
+      })
+    })
+
     it("still throws for a wrong workflow input", async () => {
       await expect(
         resolveWithComments({
@@ -765,7 +794,7 @@ describe("renderPullRequestSettingsNote", () => {
     {
       label: "comments that could not be read",
       settings: { status: "unreadable" },
-      note: "This PR's comments could not be read, so only the workflow's settings were used.",
+      note: "Not all of this PR's comments could be read, so only the workflow's settings were used.",
     },
   ])("renders $label", ({ settings, note }) => {
     expect(renderPullRequestSettingsNote(settings)).toBe(note)

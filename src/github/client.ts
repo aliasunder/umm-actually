@@ -125,6 +125,9 @@ export type UserComment = {
   url: string
 }
 
+/** Newest first. `isComplete` is false when older comments were not read. */
+export type UserCommentListing = { comments: UserComment[]; isComplete: boolean }
+
 /** Outcome of posting the inline-findings review: `rejected` is GitHub's
  *  422 on the comment anchors — the caller falls back to issue comments. */
 type FindingsReviewResult = { kind: "ok"; url: string } | { kind: "rejected" }
@@ -146,7 +149,7 @@ export type GithubClient = {
   postIssueComment: (params: { prNumber: number; body: string }) => Promise<{ url: string }>
   fetchBotReviewComments: (params: { prNumber: number }) => Promise<ExistingReviewComment[]>
   fetchBotIssueComments: (params: { prNumber: number }) => Promise<ExistingIssueComment[]>
-  fetchUserComments: (params: { prNumber: number }) => Promise<UserComment[]>
+  fetchUserComments: (params: { prNumber: number }) => Promise<UserCommentListing>
   canWriteToRepository: (login: string) => Promise<boolean>
   upsertSummaryComment: (params: {
     prNumber: number
@@ -639,7 +642,11 @@ export const createGithubClient = (
 
   /** What people wrote in the PR's conversation, newest first. Review comments,
    *  Apps and deleted accounts are left out. */
-  const fetchUserComments = async ({ prNumber }: { prNumber: number }): Promise<UserComment[]> => {
+  const fetchUserComments = async ({
+    prNumber,
+  }: {
+    prNumber: number
+  }): Promise<UserCommentListing> => {
     // Each page adds its comments here and names the cursor of the next older one
     const userComments: UserComment[] = []
     let cursor: string | null = null
@@ -664,18 +671,15 @@ export const createGithubClient = (
         }
       }
 
-      if (!pageInfo.hasPreviousPage) break
+      if (!pageInfo.hasPreviousPage) return { comments: userComments, isComplete: true }
       cursor = pageInfo.startCursor
-
-      if (page === MAX_PAGES) {
-        logger.warn("pull request comments page cap reached", {
-          prNumber,
-          userCommentCount: userComments.length,
-        })
-      }
     }
 
-    return userComments
+    logger.warn("pull request comments page cap reached", {
+      prNumber,
+      userCommentCount: userComments.length,
+    })
+    return { comments: userComments, isComplete: false }
   }
 
   const upsertSummaryComment = async ({

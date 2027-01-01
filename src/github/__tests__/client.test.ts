@@ -1627,15 +1627,16 @@ describe("fetchUserComments", () => {
     })
     const { client } = makeClient(stub)
 
-    const comments = await client.fetchUserComments({ prNumber: 7 })
+    const listing = await client.fetchUserComments({ prNumber: 7 })
 
-    expect(comments).toEqual(
-      ["fourth", "third", "second", "first"].map((body) => ({
+    expect(listing).toEqual({
+      comments: ["fourth", "third", "second", "first"].map((body) => ({
         authorLogin: "maintainer",
         body,
         url: "https://github.com/aliasunder/fixture/pull/7#issuecomment-1",
       })),
-    )
+      isComplete: true,
+    })
     expect(stub.graphqlCalls.map((call) => call.parameters)).toEqual([
       { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: null },
       { owner: "aliasunder", repo: "fixture", prNumber: 7, cursor: "cursor-of-third" },
@@ -1657,12 +1658,13 @@ describe("fetchUserComments", () => {
     })
     const { client } = makeClient(stub)
 
-    const comments = await client.fetchUserComments({ prNumber: 7 })
+    const { comments, isComplete } = await client.fetchUserComments({ prNumber: 7 })
 
     expect(comments.map((comment) => comment.body)).toEqual(["from a person"])
+    expect(isComplete).toBe(true)
   })
 
-  it("stops after ten pages and warns that older comments were not read", async () => {
+  it("stops after ten pages, says that the listing is incomplete and warns", async () => {
     const stub = makeOctokitStub({
       graphqlResponses: Array.from({ length: 10 }, (_, index) => {
         return commentsPage([makeCommentNode({ body: `page ${index + 1}` })], `cursor-${index + 1}`)
@@ -1670,11 +1672,12 @@ describe("fetchUserComments", () => {
     })
     const { client, logger } = makeClient(stub)
 
-    const comments = await client.fetchUserComments({ prNumber: 7 })
+    const { comments, isComplete } = await client.fetchUserComments({ prNumber: 7 })
 
     expect(comments.map((comment) => comment.body)).toEqual(
       Array.from({ length: 10 }, (_, index) => `page ${index + 1}`),
     )
+    expect(isComplete).toBe(false)
     expect(logsWithMessage(logger, "pull request comments page cap reached")).toEqual([
       {
         level: "warn",
