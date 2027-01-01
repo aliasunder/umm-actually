@@ -762,6 +762,36 @@ describe("suggestReviewComment", () => {
     ).toBe("@umm review context_budget_tokens=600000")
   })
 
+  it("writes a comment that is read back as the same settings", async () => {
+    const suggestedComment = suggestReviewComment({
+      pullRequestSettings: {
+        status: "applied",
+        settings: [
+          { name: "diff_exclude_paths", value: "docs/**,evals" },
+          { name: "max_findings", value: "" },
+        ],
+        commentUrl: "https://example.com/1",
+        unusedCommentUrl: null,
+      },
+      newSetting: { name: "context_budget_tokens", value: "600000" },
+    })
+
+    const { pullRequestSettings } = await resolveWithComments({
+      comments: [makeComment(1, suggestedComment)],
+    })
+
+    expect(pullRequestSettings).toEqual({
+      status: "applied",
+      settings: [
+        { name: "diff_exclude_paths", value: "docs/**,evals" },
+        { name: "max_findings", value: "" },
+        { name: "context_budget_tokens", value: "600000" },
+      ],
+      commentUrl: `${COMMENT_URL}1`,
+      unusedCommentUrl: null,
+    })
+  })
+
   it("repeats the settings in force and replaces the one it changes", () => {
     expect(
       suggestReviewComment({
