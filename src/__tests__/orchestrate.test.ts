@@ -971,15 +971,40 @@ See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-fo
         body: buildSkipBody({
           reason: skipReason,
           detail: [
-            "- src/greeter.ts (+4/-1, diff_exclude_paths input)",
-            "- src/added-file.ts (+3/-0, diff_exclude_paths input)",
-            "- src/removed-file.ts (+0/-3, diff_exclude_paths input)",
-            "- src/new-name.ts (+1/-1, diff_exclude_paths input)",
-            "- assets/logo.png (+0/-0, diff_exclude_paths input)",
-            "- src/no-trailing-newline.ts (+1/-1, diff_exclude_paths input)",
+            "- `src/greeter.ts` (+4/-1, diff_exclude_paths input)",
+            "- `src/added-file.ts` (+3/-0, diff_exclude_paths input)",
+            "- `src/removed-file.ts` (+0/-3, diff_exclude_paths input)",
+            "- `src/new-name.ts` (+1/-1, diff_exclude_paths input)",
+            "- `assets/logo.png` (+0/-0, diff_exclude_paths input)",
+            "- `src/no-trailing-newline.ts` (+1/-1, diff_exclude_paths input)",
           ].join("\n"),
         }),
       })
+    })
+
+    it("shows an excluded file's path as code, so that Markdown in it stays text", async () => {
+      const diff = `diff --git a/[name](docs)/yarn.lock b/[name](docs)/yarn.lock
+--- a/[name](docs)/yarn.lock
++++ b/[name](docs)/yarn.lock
+@@ -1 +1 @@
+-old
++new
+`
+      const stubs = makeOrchestrateDeps({
+        config: {
+          diffExcludePaths: { defaultPatterns: ["**/yarn.lock"], diffExcludePathPatterns: [] },
+        },
+        githubClient: { fetchDiff: async () => ({ kind: "ok" as const, diff }) },
+      })
+
+      await orchestrate(stubs.deps, createTestLogger())
+
+      expect(stubs.submitReviewCalls.map((call) => call.body)).toEqual([
+        buildSkipBody({
+          reason: "all 1 changed file(s) excluded from review (1 by built-in default list)",
+          detail: "- `[name](docs)/yarn.lock` (+1/-1, built-in default list)",
+        }),
+      ])
     })
 
     it("attributes the all-excluded skip to the default list when no operator pattern is set", async () => {

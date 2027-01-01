@@ -7,8 +7,8 @@ import { computeCommentableLines, newFilePath } from "./diff/commentable-lines.j
 import { annotateDiff } from "./diff/annotate-diff.js"
 import {
   createExclusionMatcher,
+  describeExcludedFile,
   partitionExcludedFiles,
-  renderExcludedFileLines,
   renderExcludedFilesNote,
   summarizeExclusionSources,
   type ExcludedDiffFile,
@@ -1215,7 +1215,9 @@ const runReviewPipeline = async (
     // inputs never set diff_exclude_paths); the body names every file.
     return postSkipReview({
       reason: `all ${excludedDiffFiles.length} changed file(s) excluded from review (${summarizeExclusionSources(excludedDiffFiles)})`,
-      detail: renderExcludedFileLines(excludedDiffFiles).join("\n"),
+      detail: excludedDiffFiles
+        .map((file) => `- ${renderCodeSpan(file.path)} (${describeExcludedFile(file)})`)
+        .join("\n"),
     })
   }
 
