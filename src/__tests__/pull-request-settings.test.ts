@@ -109,6 +109,10 @@ describe("resolvePullRequestSettings", () => {
         body: "@umm review timed out with status=504",
       },
       {
+        label: "a link with an equals sign",
+        body: "@umm review https://github.com/aliasunder/fixture/pull/7?w=1",
+      },
+      {
         label: "prose that begins with an input's name",
         body: "@umm review model choice looked wrong",
       },
@@ -283,6 +287,7 @@ describe("resolvePullRequestSettings", () => {
         status: "invalid",
         problems,
         commentUrl: `${COMMENT_URL}1`,
+        unusedCommentUrl: null,
       })
       expect(resolved.config).toEqual(parseConfig(workflowInputs))
     })
@@ -299,6 +304,23 @@ describe("resolvePullRequestSettings", () => {
         status: "invalid",
         problems: ['phases: "paralel" is not one of combined | parallel | sequential'],
         commentUrl: `${COMMENT_URL}2`,
+        unusedCommentUrl: null,
+      })
+    })
+
+    it("names an outsider's newer correction as unused", async () => {
+      const { pullRequestSettings } = await resolveWithComments({
+        comments: [
+          makeComment(2, "@umm review phases=parallel", "outsider"),
+          makeComment(1, "@umm review phases=paralel"),
+        ],
+      })
+
+      expect(pullRequestSettings).toEqual({
+        status: "invalid",
+        problems: ['phases: "paralel" is not one of combined | parallel | sequential'],
+        commentUrl: `${COMMENT_URL}1`,
+        unusedCommentUrl: `${COMMENT_URL}2`,
       })
     })
   })
@@ -625,8 +647,23 @@ describe("renderPullRequestSettingsNote", () => {
     { label: "nothing without settings", settings: none, note: null },
     {
       label: "nothing for wrong settings, which the skip explains",
-      settings: { status: "invalid", problems: ["x"], commentUrl: "https://example.com/1" },
+      settings: {
+        status: "invalid",
+        problems: ["x"],
+        commentUrl: "https://example.com/1",
+        unusedCommentUrl: null,
+      },
       note: null,
+    },
+    {
+      label: "a newer comment that does not count beside the wrong one",
+      settings: {
+        status: "invalid",
+        problems: ["x"],
+        commentUrl: "https://example.com/1",
+        unusedCommentUrl: "https://example.com/2",
+      },
+      note: unusedSentence,
     },
     {
       label: "the settings in force and their comment",

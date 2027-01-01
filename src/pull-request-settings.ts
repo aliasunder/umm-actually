@@ -15,9 +15,9 @@ import { renderCodeSpan } from "./review/markdown.js"
 export type PullRequestSetting = { name: string; value: string }
 
 /** What the comments on a PR say about its review settings.
- *  - `unusedCommentUrl` names a comment with settings that is newer than the one
- *    in force but does not count, because its author could not be confirmed as
- *    someone who can write to the repository. */
+ *  - `unusedCommentUrl` names the newest comment with settings when it does not
+ *    count, because its author could not be confirmed as someone who can write to
+ *    the repository. */
 export type PullRequestSettings =
   | { status: "none"; unusedCommentUrl: string | null }
   | {
@@ -26,7 +26,12 @@ export type PullRequestSettings =
       commentUrl: string
       unusedCommentUrl: string | null
     }
-  | { status: "invalid"; problems: string[]; commentUrl: string }
+  | {
+      status: "invalid"
+      problems: string[]
+      commentUrl: string
+      unusedCommentUrl: string | null
+    }
   /** The comments could not be read, so nobody knows whether one has settings. */
   | { status: "unreadable" }
 
@@ -36,8 +41,9 @@ const REVIEW_COMMAND = "@umm review"
 export const SETTINGS_HELP_LINE =
   "See [Settings for one PR](https://github.com/aliasunder/umm-actually#settings-for-one-pr)."
 
-/** The review command at the start of a comment. GitHub's `startsWith`, which
- *  workflows use to start a review, ignores letter case too. */
+/** The review command at the start of a comment. The workflow, not this action,
+ *  starts a review on it. Its `startsWith` ignores letter case, so this pattern
+ *  does too. */
 const REVIEW_COMMAND_PATTERN = new RegExp(String.raw`^${REVIEW_COMMAND}(?=\s|$)`, "i")
 
 /** The two keys are secrets, and the PR number says which PR the comment is on. */
@@ -47,6 +53,8 @@ const INPUTS_A_COMMENT_CANNOT_SET: ReadonlySet<keyof ActionConfig> = new Set([
   "prNumberOverride",
 ])
 
+/** Includes the inputs a comment cannot set, so a line with `github_token=…` is
+ *  refused instead of read as plain text. */
 const allInputNames: ReadonlySet<string> = new Set(Object.values(ACTION_INPUT_NAMES))
 
 /** The config key of every input a comment can set, by the input's name. */
@@ -81,9 +89,11 @@ const writeSettings = (settings: ReadonlyArray<PullRequestSetting>): string => {
   return settings.map(({ name, value }) => `${name}=${value}`).join(" ")
 }
 
-/** A setting as `name=value`. The name ends at the first equals sign, and the
- *  value may be empty. */
-const SETTING_PATTERN = /^(?<name>[^=]+)=(?<value>.*)$/
+/** A setting as `name=value`.
+ *  - The name holds letters, digits, `_` and `-`. So a mistyped name still counts
+ *    as one, and a link with an equals sign does not.
+ *  - The value may be empty. */
+const SETTING_PATTERN = /^(?<name>[\w-]+)=(?<value>.*)$/
 
 const splitSetting = (word: string): PullRequestSetting | null => {
   const { name, value } = SETTING_PATTERN.exec(word)?.groups ?? {}
@@ -99,10 +109,10 @@ const setsInputByName = (word: string): boolean => {
   return allInputNames.has(setting.name)
 }
 
-/** Also true for the slips `name: value` and `name = value`. The comment is then
- *  refused with the reason, where plain text would be passed over in silence. */
+/** Also true for the wrong forms `name: value` and `name = value`. The comment is
+ *  then refused with a reason. As plain text it would be ignored without one. */
 const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<string>): boolean => {
-  if (firstWord.includes("=")) return true
+  if (splitSetting(firstWord)) return true
 
   const [name = ""] = firstWord.split(":", 1)
   const isFollowedByValue = firstWord.includes(":") || secondWord.startsWith("=")
@@ -111,7 +121,8 @@ const beginsWithSetting = ([firstWord = "", secondWord = ""]: ReadonlyArray<stri
 
 /** The words of a comment that carries settings, or null for any other comment.
  *  Prose can follow the command, also prose with an equals sign. So a line
- *  carries settings only when it begins with one or sets an input by its name. */
+ *  carries settings only when it begins with one or sets an input by its name.
+ *  Every word on such a line then has to be a setting. */
 const readSettingsWords = (commentBody: string): string[] | null => {
   const words = readCommandWords(commentBody)
 
@@ -123,8 +134,9 @@ const readSettingsWords = (commentBody: string): string[] | null => {
 /** A straight or a curly quotation mark. Phone keyboards insert the curly ones. */
 const QUOTATION_MARK = /["'“”‘’]/
 
-/** A problem that needs no value to be understood leaves it out, and a word that
- *  is no setting is not repeated, because someone may have pasted a key. */
+/** What is wrong with one word of a settings line, or null. The message repeats
+ *  no value and no word that is not a setting, because someone may have pasted a
+ *  key. */
 const findSettingProblem = (word: string): string | null => {
   const setting = splitSetting(word)
 
@@ -152,8 +164,8 @@ const findRepeatedNames = (settings: ReadonlyArray<PullRequestSetting>): string[
 }
 
 /** `diff_exclude_paths` adds to the workflow's list, because the usual reason to
- *  set it on one PR is to leave out more. A leading `none` starts a new list, as
- *  it does in the input. */
+ *  set it on one PR is to leave out more. A leading `none` drops the workflow's
+ *  list as well as the built-in one. An empty value adds nothing. */
 const mergeDiffExcludePaths = (workflowValue: string, commentValue: string): string => {
   const [firstEntry] = commentValue.split(",", 1)
 
@@ -168,6 +180,7 @@ const mergeSettings = (
   return settings.reduce((mergedInputs, { name, value }) => {
     const configKey = settableConfigKeys.get(name)
 
+    // checkSettings refuses an unknown name first, so this never throws
     if (!configKey) throw new Error(`no config key for the setting ${name}`)
 
     const mergedValue =
@@ -182,8 +195,8 @@ type CheckedSettings =
   | { status: "valid"; settings: PullRequestSetting[]; config: ActionConfig }
   | { status: "invalid"; problems: string[] }
 
-/** The caller has already checked the workflow's inputs on their own, so every
- *  problem found after merging belongs to the comment. */
+/** resolvePullRequestSettings has already passed the workflow's inputs through
+ *  parseConfig, so every problem found after merging belongs to the comment. */
 const checkSettings = (
   settingsWords: ReadonlyArray<string>,
   workflowInputs: RawInputs,
@@ -218,7 +231,7 @@ const findSettingsInForce = async (
     userComments,
     canWriteToRepository,
   }: {
-    /** Newest first. */
+    /** Newest first, as fetchUserComments returns them. */
     userComments: ReadonlyArray<UserComment>
     canWriteToRepository: GithubClient["canWriteToRepository"]
   },
@@ -288,8 +301,10 @@ const fetchUserCommentsSafely = async (
 }
 
 /** The configuration for this PR's review: the workflow's inputs, with the
- *  settings of a comment on the PR put over them. Without usable settings it is
- *  the workflow's alone. Throws for a wrong workflow input, as parseConfig does. */
+ *  settings of a comment on the PR put over them. Without such a comment it is the
+ *  workflow's alone. Wrong settings return the workflow's too, but
+ *  runReviewPipeline then skips the review. Throws for a wrong workflow input, as
+ *  parseConfig does. */
 export const resolvePullRequestSettings = async (
   {
     workflowInputs,
@@ -302,6 +317,8 @@ export const resolvePullRequestSettings = async (
   },
   logger: Logger,
 ): Promise<{ config: ActionConfig; pullRequestSettings: PullRequestSettings }> => {
+  // main.ts parses these inputs too, but keeps only the values a comment cannot
+  // set, so that no client there can be built from the workflow's configuration
   const workflowConfig = parseConfig(workflowInputs)
   const prNumber = findPrNumber(resolvedEvent)
 
@@ -342,7 +359,7 @@ export const resolvePullRequestSettings = async (
     })
     return {
       config: workflowConfig,
-      pullRequestSettings: { status: "invalid", problems, commentUrl },
+      pullRequestSettings: { status: "invalid", problems, commentUrl, unusedCommentUrl },
     }
   }
 
@@ -364,20 +381,20 @@ const renderUnusedCommentNote = (unusedCommentUrl: string | null): string | null
 }
 
 /** The line a review shows about the PR's own settings, or null when there is
- *  nothing to say. A review skipped for wrong settings explains them itself. */
+ *  nothing to say. For wrong settings, the skip shows renderInvalidSettingsDetail
+ *  as well. */
 export const renderPullRequestSettingsNote = (
   pullRequestSettings: PullRequestSettings,
 ): string | null => {
   switch (pullRequestSettings.status) {
     case "none":
+    case "invalid":
       return renderUnusedCommentNote(pullRequestSettings.unusedCommentUrl)
     case "applied": {
       const { settings, commentUrl, unusedCommentUrl } = pullRequestSettings
       const settingsNote = `This PR's own settings, from [this comment](${commentUrl}): ${renderCodeSpan(writeSettings(settings))}.`
       return [settingsNote, renderUnusedCommentNote(unusedCommentUrl)].filter(Boolean).join(" ")
     }
-    case "invalid":
-      return null
     case "unreadable":
       return "This PR's comments could not be read, so only the workflow's settings were used."
   }
@@ -394,6 +411,8 @@ export const renderInvalidSettingsDetail = ({
 }): string => {
   return [
     `What is wrong in [the comment](${commentUrl}):`,
+    // A problem can quote the comment, and the code span keeps a link or a mention
+    // in it from working
     problems.map((problem) => `- ${renderCodeSpan(problem)}`).join("\n"),
     "Every review of this PR is skipped until you post a corrected comment or delete this one. After a deletion, an older comment with settings counts again, if there is one.",
     SETTINGS_HELP_LINE,
@@ -401,7 +420,7 @@ export const renderInvalidSettingsDetail = ({
 }
 
 /** The comment that gives the PR one more setting. It repeats the settings in
- *  force, because the newest comment with settings counts whole. */
+ *  force, because the newest comment with settings replaces every older one. */
 export const suggestReviewComment = ({
   pullRequestSettings,
   newSetting,

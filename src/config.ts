@@ -59,7 +59,8 @@ const oneOfOrDefault = <Option extends string>(
 const booleanText = z.stringbool({ truthy: ["true"], falsy: ["false"] })
 
 /** A boolean arrives parsed from a workflow (see RawInputs) and as text from a
- *  comment on the PR. */
+ *  comment on the PR. An empty one is `undefined` from a workflow and `""` from a
+ *  comment. */
 const booleanOrDefault = (defaultValue: boolean) => {
   return z
     .union([z.boolean(), z.string()])
@@ -292,14 +293,13 @@ export const ACTION_OUTPUT_NAMES = {
 } as const
 
 /**
- * Raw action inputs as collected in main.ts: strings from @actions/core
- * getInput, except booleans, which arrive pre-parsed via getBooleanInput
- * (it enforces the YAML 1.2 core-schema list — true|True|TRUE and the
- * false equivalents — and throws on anything else, so string→boolean
- * parsing isn't reinvented here) or undefined when the input was empty.
- * A boolean is text only when a comment on the PR sets it.
- * Collected in main.ts so this module stays pure and testable with plain
- * objects; the remaining validation and coercion happens in parseConfig.
+ * Raw action inputs: strings from @actions/core getInput, except booleans.
+ * - A workflow's boolean arrives pre-parsed from getBooleanInput, or undefined
+ *   when the input was empty. getBooleanInput enforces the YAML 1.2 core-schema
+ *   list (true|True|TRUE and the false equivalents) and throws on anything else.
+ * - A boolean that a comment on the PR sets is text.
+ * - main.ts collects the inputs, so this module stays pure and testable with
+ *   plain objects. validateInputs does the remaining validation and coercion.
  */
 export type RawInputs = Omit<
   Record<keyof ActionConfig, string>,

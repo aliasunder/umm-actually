@@ -110,8 +110,9 @@ const collectRawInputs = (): RawInputs => ({
 try {
   const workflowInputs = collectRawInputs()
 
-  // Only the inputs that a comment on the PR cannot set are taken from here. The
-  // rest can still change, so they come from `config` below
+  // Only the inputs in INPUTS_A_COMMENT_CANNOT_SET are taken from here. The token
+  // among them builds the client that reads the PR's comments. The rest can still
+  // change, so they come from `config` below
   const { githubToken, openrouterApiKey, prNumberOverride } = parseConfig(workflowInputs)
   core.setSecret(githubToken)
   core.setSecret(openrouterApiKey)

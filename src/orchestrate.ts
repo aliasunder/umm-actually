@@ -188,6 +188,8 @@ const renderDiffBudgetAdvice = ({
 }): string => {
   // Room for the diff to grow by a tenth before it is skipped again
   const DIFF_GROWTH_FACTOR = 1.1
+
+  // A person reads the number and may change it, so it is a round one
   const BUDGET_ROUNDING_TOKENS = 100_000
 
   // Enough to show what makes the diff large without filling the notice
@@ -1157,8 +1159,8 @@ const runReviewPipeline = async (
     return { ...SKIPPED_RESULT_BASE, reviewUrl: url, skippedReason: reason }
   }
 
-  // Reviewing with the workflow's settings instead would cost a review that
-  // nobody asked for
+  // The review is skipped, because one with the workflow's settings would cost
+  // money and nobody asked for it
   if (pullRequestSettings.status === "invalid") {
     return postSkipReview({
       reason: "the settings in a comment on this PR can't be used",
@@ -1531,6 +1533,8 @@ export const orchestrate = async (
 ): Promise<OrchestrateResult> => {
   const { config, resolvedEvent, githubClient } = deps
 
+  // Some values can come from a comment on the PR. The message stays as it is,
+  // because log searches depend on it
   logger.info("review settings from action inputs", {
     model: config.model,
     fallbackModel: config.fallbackModel,

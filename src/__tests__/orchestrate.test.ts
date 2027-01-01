@@ -805,6 +805,7 @@ describe("orchestrate", () => {
             "context_budget: not a setting that a comment can change",
           ],
           commentUrl: "https://github.com/test/pull/7#issuecomment-1",
+          unusedCommentUrl: null,
         },
       })
 

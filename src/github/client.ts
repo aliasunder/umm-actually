@@ -637,8 +637,8 @@ export const createGithubClient = (
     return allComments
   }
 
-  /** What people wrote in the PR's conversation, newest first. Apps are left
-   *  out. */
+  /** What people wrote in the PR's conversation, newest first. Review comments,
+   *  Apps and deleted accounts are left out. */
   const fetchUserComments = async ({ prNumber }: { prNumber: number }): Promise<UserComment[]> => {
     // Each page adds its comments here and names the cursor of the next older one
     const userComments: UserComment[] = []
